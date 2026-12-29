@@ -16,6 +16,14 @@ cd sahra
 blood run
 ```
 
+## Build the Mac app
+
+```sh
+./scripts/build-app.sh --install
+```
+
+This builds `build/Sahra.app`, signs it ad hoc and copies it to `/Applications`. Without `--install` it only builds. To rebuild over an installed copy, move the old one to the Trash first. The icon sources are in `assets/`.
+
 Blood version: **0.0.26**, pinned in `package.blood`.
 
 Built with Claude Code.
