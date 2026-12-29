@@ -8,8 +8,10 @@ export PATH="$HOME/.blood/bin:$PATH"
 app=build/Sahra.app
 version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
 
-blood check
-blood test
+if [ -z "${SKIP_CHECKS:-}" ]; then
+    blood check
+    blood test
+fi
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 blood build sahra.main -o "$app/Contents/MacOS/Sahra"
