@@ -1,0 +1,9 @@
+namespace sahra
+
+/// "Tuesday, December 29, 2026"
+pub fn long_date(d: std.time.Date) -> str {
+    let weekday = std.time.weekday_long(std.time.weekday(d))
+    let month = std.time.month_long(d.month)
+    let day = d.day.to_u64()
+    "$weekday, $month $day, ${d.year}"
+}

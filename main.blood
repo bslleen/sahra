@@ -1,0 +1,45 @@
+namespace sahra
+
+const NAVY: u32 = 0x0E1630
+const MOON: u32 = 0xF2CF7E
+const MIST: u32 = 0x8E9ABF
+
+@derive(Copy, Eq) enum Msg { Noop }
+
+struct State {
+    today: str
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(NAVY, 1.0)), pad: ui.Insets.all(40.0) })
+    let title = v.style(ui.Style {
+        font: ui.Font.sized(48.0, ui.FACE_SEMIBOLD)
+        color: .Some(ui.Color.from_rgb(MOON, 1.0))
+    })
+    let date = v.style(ui.Style {
+        font: ui.Font.sized(18.0, ui.FACE_SEMIBOLD)
+        color: .Some(ui.Color.from_rgb(MIST, 1.0))
+    })
+    v.col("root", ui.Box { h: .Fill, gap: 12.0, align: .Center, justify: .Center, style: root }) { mut v =>
+        v.text("title", "Sahra", title)
+        v.text("date", s.today, date)
+    }
+}
+
+fn on(mut _s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Noop => {}
+    }
+}
+
+fn today() -> str needs { std.sys.Clock } {
+    let now = std.time.Timestamp { ns: std.time.wall_ns() }
+    try { long_date(std.time.local(now)?.date) }.ok() ?? "Date unavailable"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Clock.Live, ui.WindowHost } {
+        let state = State { today: today() }
+        ui.app.run("Sahra", 960.0, 640.0, move state, draw, on)
+    }
+}

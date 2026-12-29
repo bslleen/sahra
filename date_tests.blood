@@ -1,0 +1,6 @@
+namespace sahra
+
+test "formats a long date" {
+    let d = std.time.parse_date("2026-12-29") catch { std.Malformed { .. } => std.time.civil_from_days(0) }
+    assert long_date(d) == "Tuesday, December 29, 2026"
+}
