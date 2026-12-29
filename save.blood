@@ -1,66 +1,131 @@
 namespace sahra
 
 const SAVE_NAME: str = "sessions.json"
-const SAVE_VERSION: u64 = 1
+const SAVE_VERSION: u64 = 2
 
 /// One stretch of studying, as it is written to disk.
 @derive(std.Json) pub struct Session {
+    date: str
+    module: u64
+    ms: u64
+}
+
+/// Everything that is kept between launches.
+pub struct Data {
+    modules: Vec<Module> = []
+    sessions: Vec<Session> = []
+    next_id: u64 = 1
+}
+
+@derive(std.Json) struct SaveFile {
+    version: u64
+    next_id: u64
+    modules: Vec<Module>
+    sessions: Vec<Session>
+}
+
+/// The first format: sessions named their exam, and the modules were built into the app.
+@derive(std.Json) struct OldSession {
     date: str
     exam: str
     ms: u64
 }
 
-@derive(std.Json) struct SaveFile {
+@derive(std.Json) struct OldFile {
     version: u64
-    sessions: Vec<Session>
+    sessions: Vec<OldSession>
 }
 
 pub struct Loaded {
-    sessions: Vec<Session>
+    data: Data
     notice: str
     /// False when a file that could not be preserved must not be written over.
     writable: bool
 }
 
-fn unreadable() -> Loaded {
-    Loaded { sessions: [], notice: "Can't read your save file. Nothing will be saved.", writable: false }
+fn fresh(notice: str, writable: bool) -> Loaded {
+    Loaded { data: Data {}, notice: notice.clone(), writable }
 }
 
-/// Moves a damaged save file to a name nothing else uses, so it is never written over.
+fn unreadable() -> Loaded {
+    fresh("Can't read your save file. Nothing will be saved.", false)
+}
+
+/// A file name in `dir` that nothing uses yet.
+fn free_name(dir: str, kind: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let n: u64 = 1
+    while std.sys.Fs.exists("$dir/sessions.$kind-$n.json")? { n += 1 }
+    "sessions.$kind-$n.json"
+}
+
+/// Moves a damaged save file aside, so it is never written over.
 fn set_aside(dir: str) -> Loaded needs { std.sys.Fs } {
     try {
-        let n: u64 = 1
-        while std.sys.Fs.exists("$dir/sessions.damaged-$n.json")? { n += 1 }
-        std.sys.Fs.rename("$dir/$SAVE_NAME", "$dir/sessions.damaged-$n.json")?
-        Loaded { sessions: [], notice: "Damaged save file kept as sessions.damaged-$n.json", writable: true }
+        let name = free_name(dir, "damaged")?
+        std.sys.Fs.rename("$dir/$SAVE_NAME", "$dir/$name")?
+        fresh("Damaged save file kept as $name", true)
     } catch {
         std.sys.IoError { .. } => unreadable()
+    }
+}
+
+/// Turns the first format into modules (one per exam name) after copying the file.
+fn upgrade(dir: str, text: str) -> Loaded needs { std.sys.Fs } {
+    try {
+        let old = std.json.decode<OldFile>(text)?
+        if old.version != 1 { return set_aside(dir) }
+        let name = free_name(dir, "backup")?
+        std.sys.write_text("$dir/$name", text)?
+        let data = Data {}
+        for i in 0..old.sessions.len() {
+            let id: u64 = 0
+            for j in 0..data.modules.len() {
+                if data.modules[j].name == old.sessions[i].exam { id = data.modules[j].id }
+            }
+            if id == 0 {
+                id = data.next_id
+                data.modules.push(Module { id, name: old.sessions[i].exam.clone(), date: "", color: color_at(id - 1) })
+                data.next_id += 1
+            }
+            data.sessions.push(Session { date: old.sessions[i].date.clone(), module: id, ms: old.sessions[i].ms })
+        }
+        Loaded { data: move data, notice: "Old save file kept as $name", writable: true }
+    } catch {
+        std.sys.IoError { .. } => unreadable()
+        std.json.Bad { .. } => set_aside(dir)
+    }
+}
+
+fn parse(dir: str, text: str) -> Loaded needs { std.sys.Fs } {
+    try {
+        let file = std.json.decode<SaveFile>(text)?
+        if file.version != SAVE_VERSION { return set_aside(dir) }
+        let data = Data { modules: file.modules.clone(), sessions: file.sessions.clone(), next_id: file.next_id }
+        Loaded { data: move data, notice: "", writable: true }
+    } catch {
+        std.json.Bad { .. } => upgrade(dir, text)
     }
 }
 
 pub fn load(dir: str) -> Loaded needs { std.sys.Fs } {
     let path = "$dir/$SAVE_NAME"
     try {
-        if !std.sys.Fs.exists(path)? { return Loaded { sessions: [], notice: "", writable: true } }
+        if !std.sys.Fs.exists(path)? { return fresh("", true) }
         let text = std.sys.Fs.read_text(path)?
-        let file = std.json.decode<SaveFile>(text)?
-        if file.version != SAVE_VERSION { return set_aside(dir) }
-        Loaded { sessions: file.sessions.clone(), notice: "", writable: true }
+        parse(dir, text)
     } catch {
         std.sys.IoError { .. } => unreadable()
         std.Malformed { .. } => set_aside(dir)
-        std.json.Bad { .. } => set_aside(dir)
     }
 }
 
 /// Replaces the save file atomically. Returns false when it could not be written.
-pub fn save(dir: str, move sessions: Vec<Session>) -> bool needs { std.sys.Fs } {
-    let text = std.json.encode(SaveFile { version: SAVE_VERSION, sessions: move sessions })
-    let bytes: Vec<u8> = []
-    for i in 0..text.len() { bytes.push(text.byte(i)) }
+pub fn save(dir: str, move data: Data) -> bool needs { std.sys.Fs } {
+    let file = SaveFile { version: SAVE_VERSION, next_id: data.next_id, modules: data.modules.clone(), sessions: data.sessions.clone() }
+    let text = std.json.encode(file)
     try {
         std.sys.Fs.make_dir_all(dir)?
-        std.sys.Fs.write("$dir/$SAVE_NAME", bytes)?
+        std.sys.write_text("$dir/$SAVE_NAME", text)?
         true
     } catch {
         std.sys.IoError { .. } => false

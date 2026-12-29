@@ -1,36 +1,45 @@
 namespace sahra
 
-fn sample() -> Vec<Session> {
-    [
-        Session { date: "2026-12-29", exam: "Modélisation", ms: 1500000 },
-        Session { date: "2026-12-23", exam: "ML", ms: 600000 },
-        Session { date: "2026-12-01", exam: "ML", ms: 600000 },
-    ]
+fn saved_data() -> Data {
+    let data = sample_data()
+    data.sessions.push(Session { date: "2026-12-29", module: 3, ms: 1500000 })
+    data.sessions.push(Session { date: "2026-12-23", module: 1, ms: 600000 })
+    data.sessions.push(Session { date: "2026-12-01", module: 1, ms: 600000 })
+    data
 }
 
 fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.write_text(path, text)?
 }
 
-test "a missing save file starts empty" {
+test "a new user has no modules at all" {
     provide { std.sys.MemFs } {
         let got = load("/data/Sahra")
-        assert got.writable && got.sessions.is_empty() && got.notice.is_empty()
+        assert got.writable && got.data.modules.is_empty() && got.notice.is_empty()
     }
 }
 
-test "what is saved loads back and restores the totals" {
+test "modules and progress come back after saving" {
     provide { std.sys.MemFs } {
-        assert save("/data/Sahra", sample())
+        assert save("/data/Sahra", saved_data())
         let got = load("/data/Sahra")
-        let day = std.time.parse_date("2026-12-29")?
-        let s = new_study(day, got.sessions.clone())
-        assert s.exams[0].studied_ms == 1500000
-        assert s.exams[3].studied_ms == 1200000
-        let days = week(s.exams, s.sessions, day)
-        assert days.len() == 7
-        assert days[6].ms == 1500000
-        assert days[0].ms == 600000
+        assert got.data.modules.len() == 4 && got.data.next_id == 5
+        assert got.data.modules[0].name == "Physics"
+        assert studied_ms(got.data.sessions, 1) == 1200000
+        let days = week(got.data.modules, got.data.sessions, std.time.parse_date("2026-12-29")?)
+        assert days.len() == 7 && days[6].ms == 1500000 && days[0].ms == 600000
+    }
+}
+
+test "a first-format file is backed up, then turned into modules" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data/Sahra")?
+        let old = r#"{"version":1,"sessions":[{"date":"2026-12-29","exam":"Physics","ms":60000},{"date":"2026-12-28","exam":"Physics","ms":60000}]}"#
+        put("/data/Sahra/sessions.json", old)?
+        let got = load("/data/Sahra")
+        assert got.writable && got.data.modules.len() == 1
+        assert studied_ms(got.data.sessions, 1) == 120000
+        assert std.sys.Fs.read_text("/data/Sahra/sessions.backup-1.json")? == old
     }
 }
 
@@ -39,8 +48,8 @@ test "a damaged save file is kept, twice over" {
         std.sys.Fs.make_dir_all("/data/Sahra")?
         put("/data/Sahra/sessions.json", "{ broken")?
         let first = load("/data/Sahra")
-        assert first.writable && first.sessions.is_empty() && !first.notice.is_empty()
-        assert save("/data/Sahra", sample())
+        assert first.writable && first.data.modules.is_empty() && !first.notice.is_empty()
+        assert save("/data/Sahra", saved_data())
         assert std.sys.Fs.read_text("/data/Sahra/sessions.damaged-1.json")? == "{ broken"
         put("/data/Sahra/sessions.json", "also broken")?
         let _ = load("/data/Sahra")
@@ -50,24 +59,23 @@ test "a damaged save file is kept, twice over" {
 }
 
 test "a session in progress is saved, then counted once" {
-    provide { std.sys.MemFs } {
-        let day = std.time.parse_date("2026-12-29")?
-        let s = new_study(day, [])
-        let _ = update(mut s, .StartOrPause, 1000, day)
-        let _ = update(mut s, .Tick(s.run), 61000, day)
-        assert snapshot(s).len() == 1 && snapshot(s)[0].ms == 60000
-        let _ = update(mut s, .Stop, 91000, day)
-        assert snapshot(s).len() == 1 && snapshot(s)[0].ms == 90000
-    }
+    let day = std.time.civil_from_days(20816)
+    let s = new_study(day, sample_data())
+    let _ = update(mut s, .StartOrPause, 1000, day)
+    let run = s.run
+    let _ = update(mut s, .Tick(run), 61000, day)
+    assert snapshot(s).sessions.len() == 1 && snapshot(s).sessions[0].ms == 60000
+    let _ = update(mut s, .Stop, 91000, day)
+    assert snapshot(s).sessions.len() == 1 && snapshot(s).sessions[0].ms == 90000
 }
 
 test "saving works on the real disk, in a folder with spaces" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sahra")?
         let dir = "${tmp.path()}/Library/Application Support/Sahra"
-        assert save(dir, sample())
-        assert save(dir, sample())
-        assert load(dir).sessions.len() == 3
+        assert save(dir, saved_data())
+        assert save(dir, saved_data())
+        assert load(dir).data.sessions.len() == 3
         tmp.close()?
     }
 }

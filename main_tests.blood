@@ -2,11 +2,13 @@ namespace sahra
 
 fn click_on(mut s: Study, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let today = s.today
-    let _ = update(mut s, msg, 1000, today)
+    let _ = update(mut s, move msg, 1000, today)
     move cmds
 }
 
 fn click(mut scene: ui.Scene<Msg>, mut s: Study, id: ui.Id) {
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
     let .Some(r) = scene.rect_of(id) else {
         assert false
         return
@@ -17,19 +19,44 @@ fn click(mut scene: ui.Scene<Msg>, mut s: Study, id: ui.Id) {
     scene.input_with(mut s, ui.Input.Up { x, y }, draw, click_on)
 }
 
-test "clicking a card and the buttons drives the timer" {
-    let today = std.time.parse_date("2026-12-29") catch { std.Malformed { .. } => std.time.civil_from_days(0) }
-    let s = new_study(today, [])
-    let scene = ui.Scene.open<Msg>(256, 1040.0, 720.0)
+test "a new user loads the example, studies, opens settings and deletes" {
+    let s = new_study(std.time.civil_from_days(20816), Data {})
+    let scene = ui.Scene.open<Msg>(512, 1040.0, 720.0)
     scene.prefer(.Instant)
-    let shell = ui.Window.headless(.Dark)
-    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
-    let root = ui.key("root")
-    click(mut scene, mut s, root.child("side").child("exams").child("exam3"))
-    assert s.selected == 3
-    let actions = root.child("center").child("actions")
+    click(mut scene, mut s, ui.key("welcome").child("form").child("example"))
+    assert s.modules.len() == 3
+    let side = ui.key("root").child("side")
+    click(mut scene, mut s, side.child("exams").child("exam2"))
+    assert s.selected == 2
+    let actions = ui.key("root").child("center").child("actions")
     click(mut scene, mut s, actions.child("go"))
     assert s.timer.running
     click(mut scene, mut s, actions.child("stop"))
     assert !active(s.timer)
+    click(mut scene, mut s, side.child("head").child("gear"))
+    assert s.settings
+    let page = ui.key("settings").child("page")
+    click(mut scene, mut s, page.child("list").child("m3").child("edit").child("delete"))
+    assert s.modules.len() == 2
+    click(mut scene, mut s, page.child("head").child("done"))
+    assert !s.settings
+}
+
+test "typing adds a module, renames it and sets its date" {
+    let s = new_study(std.time.civil_from_days(20816), Data {})
+    let scene = ui.Scene.open<Msg>(512, 1040.0, 720.0)
+    scene.prefer(.Instant)
+    let form = ui.key("welcome").child("form").child("add")
+    click(mut scene, mut s, form.child("draft"))
+    scene.input_with(mut s, ui.Input.Commit { text: "Physics" }, draw, click_on)
+    click(mut scene, mut s, form.child("go"))
+    assert s.modules.len() == 1 && s.modules[0].name == "Physics"
+    click(mut scene, mut s, ui.key("root").child("side").child("head").child("gear"))
+    let row = ui.key("settings").child("page").child("list").child("m1").child("edit")
+    click(mut scene, mut s, row.child("name"))
+    scene.input_with(mut s, ui.Input.Commit { text: "2" }, draw, click_on)
+    assert s.modules[0].name.len() == 8 && s.modules[0].name.contains("2")
+    click(mut scene, mut s, row.child("date"))
+    scene.input_with(mut s, ui.Input.Commit { text: "2027-01-15" }, draw, click_on)
+    assert s.modules[0].date == "2027-01-15"
 }

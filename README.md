@@ -1,8 +1,8 @@
 # Sahra
 
-Sahra is a calm, native macOS study app for late nights before exams, written in [Blood](https://github.com/anomalyco/blood). It shows your exams, closest first, and a 25 or 50 minute study timer that credits the selected exam. Below the timer, small bars show the last 7 days.
+Sahra is a calm, native macOS study app for late nights before exams, written in [Blood](https://github.com/anomalyco/blood). You add your own modules (gear icon), study with a 25 or 50 minute timer, and see the last 7 days.
 
-Progress is saved in `~/Library/Application Support/Sahra/sessions.json`, so it survives quitting, restarting and reinstalling. A damaged save file is kept as `sessions.damaged-N.json`, never overwritten.
+Modules and progress are saved in `~/Library/Application Support/Sahra/sessions.json`, so it survives quitting, restarting and reinstalling. A damaged save file is kept as `sessions.damaged-N.json`, never overwritten.
 
 Started on December 28, 2026, 6 days after Blood's first public release.
 

@@ -17,52 +17,55 @@ fn label(mut v: ui.View<Msg>, size: f32, color: u32) -> ui.StyleId {
 }
 
 /// A pill button with its label centred.
-fn pill(mut v: ui.View<Msg>, key: str, text: str, w: f32, h: f32, lit: bool, msg: Msg) {
+fn pill(mut v: ui.View<Msg>, key: str, text: str, w: f32, h: f32, lit: bool, move msg: Msg) {
     let shape = v.style(ui.Style { radius: h / 2.0, bg: .Some(rgb(if lit { MOON } else { RAISED })) })
     let ink = label(mut v, 15.0, if lit { NAVY } else { INK })
     v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center, style: shape }) { mut v =>
         v.text("label", text, ink)
     }
-    v.on_click(msg)
+    v.on_click(move msg)
 }
 
 fn exam_card(s: Study, i: u64, mut v: ui.View<Msg>) {
-    let days = days_left(s.exams[i].date, s.today)
-    let chosen = i == s.selected
+    let id = s.modules[i].id
+    let past = is_past(s.modules[i].date, s.today)
+    let chosen = id == s.selected
+    let studied = studied_ms(s.sessions, id)
     let card = v.style(ui.Style {
         radius: 14.0, corners: .Squircle, pad: ui.Insets.all(11.0)
         bg: .Some(rgb(if chosen { RAISED } else { CARD }))
         border_w: 1.0, border: .Some(ui.Color.from_rgb(MOON, if chosen { 0.7 } else { 0.0 }))
-        opacity: if days < 0 { 0.4 } else { 1.0 }
+        opacity: if past { 0.4 } else { 1.0 }
     })
     let name = label(mut v, 15.0, INK)
     let left = label(mut v, 15.0, MOON)
     let small = label(mut v, 11.0, MIST)
-    let dot = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(s.exams[i].color)) })
+    let dot = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(s.modules[i].color)) })
     let track = v.style(ui.Style { radius: 2.0, bg: .Some(ui.Color.from_rgb(MIST, 0.2)) })
-    let fill = v.style(ui.Style { radius: 2.0, bg: .Some(rgb(s.exams[i].color)) })
-    let width = CARD_INNER * progress(s.exams[i])
-    v.col("exam$i", ui.Box { gap: 6.0, style: card }) { mut v =>
+    let fill = v.style(ui.Style { radius: 2.0, bg: .Some(rgb(s.modules[i].color)) })
+    let width = CARD_INNER * progress(studied, s.modules[i].goal_hours)
+    v.col("exam$id", ui.Box { gap: 6.0, style: card }) { mut v =>
         v.row("head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             v.rect("dot", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dot })
-            v.text("name", s.exams[i].name, name)
+            v.text("name", short(s.modules[i].name, 22), name)
             v.space()
-            v.text("days", days_label(days), left)
+            v.text("days", days_label(s.modules[i].date, s.today), left)
         }
         v.row("bar", ui.Box { w: .Fixed { pt: CARD_INNER }, h: .Fixed { pt: 4.0 }, style: track }) { mut v =>
             if width > 0.0 {
                 v.rect("fill", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 4.0 }, style: fill })
             }
         }
-        v.text("hours", hours_label(s.exams[i]), small)
+        v.text("hours", hours_label(studied, s.modules[i].goal_hours), small)
     }
-    v.on_click(.Pick(i))
+    v.on_click(.Pick(id))
 }
 
 fn dial(s: Study, mut v: ui.View<Msg>) {
     let done = elapsed_ms(s.timer, s.now_ms)
     let level = done.to_f32() / s.timer.length_ms.to_f32()
     let remaining = clock_label(s.timer.length_ms - done)
+    let subject = if index_of(s.modules, s.selected) is .Some(at) { short(s.modules[at].name, 28) } else { "" }
     let big = label(mut v, 72.0, INK)
     let caption = label(mut v, 15.0, MIST)
     v.stack("dial", ui.Box { w: .Fixed { pt: 360.0 }, h: .Fixed { pt: 360.0 }, align: .Center, justify: .Center }) { mut v =>
@@ -75,7 +78,7 @@ fn dial(s: Study, mut v: ui.View<Msg>) {
         }
         v.col("readout", ui.Box { w: .Fixed { pt: 360.0 }, h: .Fixed { pt: 360.0 }, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
             v.text("time", remaining, big)
-            v.text("subject", s.exams[s.selected].name, caption)
+            v.text("subject", subject, caption)
         }
     }
 }
@@ -93,7 +96,7 @@ fn controls(s: Study, mut v: ui.View<Msg>) {
 }
 
 fn week_bars(s: Study, mut v: ui.View<Msg>) {
-    let days = week(s.exams, s.sessions, s.today)
+    let days = week(s.modules, s.sessions, s.today)
     let top: u64 = 3600000
     for i in 0..days.len() {
         if days[i].ms > top { top = days[i].ms }
@@ -122,15 +125,37 @@ fn week_bars(s: Study, mut v: ui.View<Msg>) {
 }
 
 fn draw(s: Study, mut v: ui.View<Msg>) {
+    if s.settings {
+        settings_screen(s, mut v)
+    } else if s.modules.is_empty() {
+        welcome_screen(s, mut v)
+    } else {
+        main_screen(s, mut v)
+    }
+}
+
+fn gear(mut v: ui.View<Msg>) {
+    let shape = v.style(ui.Style { radius: 17.0, bg: .Some(rgb(RAISED)) })
+    v.row("gear", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: shape }) { mut v =>
+        v.system_symbol("icon", "gearshape.fill", 20.0, 16.0, 2u8, ui.IconTint.Color { color: rgb(MIST) })
+    }
+    v.on_click(.OpenSettings)
+}
+
+fn main_screen(s: Study, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(NAVY)), pad: ui.Insets.all(28.0) })
     let title = label(mut v, 30.0, MOON)
     let date = label(mut v, 14.0, MIST)
     v.row("root", ui.Box { h: .Fill, gap: 32.0, style: root }) { mut v =>
         v.col("side", ui.Box { w: .Fixed { pt: 332.0 }, h: .Fill, gap: 10.0 }) { mut v =>
-            v.text("title", "Sahra", title)
+            v.row("head", ui.Box { align: .Center }) { mut v =>
+                v.text("title", "Sahra", title)
+                v.space()
+                gear(mut v)
+            }
             v.text("date", long_date(s.today), date)
             v.scroll("exams", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
-                for i in display_order(s.exams, s.today) { exam_card(s, i, mut v) }
+                for i in display_order(s.modules, s.today) { exam_card(s, i, mut v) }
             }
         }
         v.col("center", ui.Box { h: .Fill, gap: 20.0, align: .Center, justify: .Center }) { mut v =>
@@ -164,13 +189,14 @@ fn save_dir() -> Option<str> needs { std.sys.Env } {
 
 fn on(mut s: Study, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
     let today = today_or(s.today)
-    if update(mut s, msg, now_ms(), today) {
+    let was_tick = msg is .Tick(_)
+    if update(mut s, move msg, now_ms(), today) {
         cmds.after(std.time.millis(250), .Tick(s.run))
     }
-    if s.writable && save_due(s, msg) {
+    if s.writable && save_due(s, was_tick) {
         if save_dir() is .Some(dir) {
-            let sessions = snapshot(s)
-            s.save_failed = !save(dir, move sessions)
+            let data = snapshot(s)
+            s.save_failed = !save(dir, move data)
             s.saved_ms = s.now_ms
         }
     }
@@ -178,9 +204,10 @@ fn on(mut s: Study, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock
 
 fn open_study() -> Study needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
     let today = today_or(std.time.civil_from_days(0))
-    let .Some(dir) = save_dir() else { return new_study(today, []) }
+    let .Some(dir) = save_dir() else { return new_study(today, Data {}) }
     let loaded = load(dir)
-    let s = new_study(today, loaded.sessions.clone())
+    let data = Data { modules: loaded.data.modules.clone(), sessions: loaded.data.sessions.clone(), next_id: loaded.data.next_id }
+    let s = new_study(today, move data)
     s.notice = loaded.notice.clone()
     s.writable = loaded.writable
     s

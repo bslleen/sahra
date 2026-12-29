@@ -1,21 +1,45 @@
 namespace sahra
 
-@derive(Copy, Eq) pub enum Msg {
+@derive(Eq) pub enum Msg {
     Pick(u64)
     Length(u64)
     StartOrPause
     Stop
     Tick(u64)
+    OpenSettings
+    CloseSettings
+    Draft(str)
+    Add
+    LoadExample
+    Rename(u64, str)
+    SetDate(u64, str)
+    Recolor(u64)
+    MoveUp(u64)
+    MoveDown(u64)
+    AskDelete(u64)
+    Delete(u64)
+    Keep
+}
+
+/// What is being typed in a date field before it is a valid date.
+pub struct DateDraft {
+    id: u64
+    text: str
 }
 
 pub struct Study {
-    exams: Vec<Exam>
+    modules: Vec<Module>
     today: std.time.Date
+    sessions: Vec<Session> = []
+    next_id: u64 = 1
     selected: u64 = 0
     timer: Timer = Timer {}
     now_ms: u64 = 0
     run: u64 = 0
-    sessions: Vec<Session> = []
+    settings: bool = false
+    draft: str = ""
+    dates: Vec<DateDraft> = []
+    deleting: u64 = 0
     notice: str = ""
     writable: bool = false
     save_failed: bool = false
@@ -24,78 +48,192 @@ pub struct Study {
 
 const CHECKPOINT_MS: u64 = 10000
 
-pub fn new_study(today: std.time.Date, move sessions: Vec<Session>) -> Study {
-    let exams = january_exams()
-    for i in 0..exams.len() {
-        for j in 0..sessions.len() {
-            if sessions[j].exam == exams[i].name { exams[i].studied_ms += sessions[j].ms }
-        }
+pub fn new_study(today: std.time.Date, move data: Data) -> Study {
+    let s = Study { modules: data.modules.clone(), today, sessions: data.sessions.clone(), next_id: data.next_id }
+    select_first(mut s)
+    s
+}
+
+pub fn index_of(modules: Vec<Module>, id: u64) -> Option<u64> {
+    for i in 0..modules.len() {
+        if modules[i].id == id { return .Some(i) }
     }
-    let order = display_order(exams, today)
-    let selected = order[0]
-    Study { exams: move exams, today, selected, sessions: move sessions }
+    .None
+}
+
+fn select_first(mut s: Study) {
+    let order = display_order(s.modules, s.today)
+    s.selected = if order.is_empty() { 0 } else { s.modules[order[0]].id }
+}
+
+pub fn studied_ms(sessions: Vec<Session>, id: u64) -> u64 {
+    let total: u64 = 0
+    for i in 0..sessions.len() {
+        if sessions[i].module == id { total += sessions[i].ms }
+    }
+    total
+}
+
+/// Finished study time plus the session in progress for `id`.
+pub fn progress_at_risk(s: Study, id: u64) -> u64 {
+    let live = if s.selected == id { elapsed_ms(s.timer, s.now_ms) } else { 0 }
+    studied_ms(s.sessions, id) + live
+}
+
+fn current(s: Study, ms: u64) -> Session {
+    Session { date: std.time.format_date(s.today), module: s.selected, ms }
 }
 
 fn credit(mut s: Study, studied: u64) {
     if studied == 0 { return }
-    let i = s.selected
-    s.exams[i].studied_ms += studied
     let session = current(s, studied)
     s.sessions.push(move session)
 }
 
-fn current(s: Study, ms: u64) -> Session {
-    Session { date: std.time.format_date(s.today), exam: s.exams[s.selected].name.clone(), ms }
-}
-
-/// What to write now: finished sessions, plus the one in progress so quitting keeps it.
-pub fn snapshot(s: Study) -> Vec<Session> {
-    let all = s.sessions.clone()
+/// What to write now: everything, plus the session in progress so quitting keeps it.
+pub fn snapshot(s: Study) -> Data {
+    let sessions = s.sessions.clone()
     let studied = elapsed_ms(s.timer, s.now_ms)
-    if studied > 0 { all.push(current(s, studied)) }
-    all
+    if studied > 0 { sessions.push(current(s, studied)) }
+    Data { modules: s.modules.clone(), sessions: move sessions, next_id: s.next_id }
 }
 
-/// Every click saves at once; a running timer saves every ten seconds.
-pub fn save_due(s: Study, msg: Msg) -> bool {
-    if !(msg is .Tick(_)) || !s.timer.running { return true }
+/// Every change saves at once; a running timer saves every ten seconds.
+pub fn save_due(s: Study, was_tick: bool) -> bool {
+    if !was_tick || !s.timer.running { return true }
     s.now_ms >= s.saved_ms + CHECKPOINT_MS
 }
 
+fn add_module(mut s: Study, name: str, date: str) {
+    if s.modules.len() >= MAX_MODULES { return }
+    let clean = name.trim().clone()
+    if clean.is_empty() { return }
+    let color = color_at(s.next_id - 1)
+    s.modules.push(Module { id: s.next_id, name: move clean, date: date.clone(), color })
+    s.next_id += 1
+    if s.modules.len() == 1 { select_first(mut s) }
+}
+
+fn swap_modules(mut s: Study, a: u64, b: u64) {
+    let first = s.modules[a].clone()
+    let second = s.modules[b].clone()
+    s.modules[a] = move second
+    s.modules[b] = move first
+}
+
+fn delete_module(mut s: Study, id: u64) {
+    let .Some(at) = index_of(s.modules, id) else { return }
+    if s.selected == id { let _ = stop(mut s.timer, s.now_ms) }
+    let modules: Vec<Module> = []
+    for i in 0..s.modules.len() {
+        if i != at { modules.push(s.modules[i].clone()) }
+    }
+    s.modules = move modules
+    let sessions: Vec<Session> = []
+    for i in 0..s.sessions.len() {
+        if s.sessions[i].module != id { sessions.push(s.sessions[i].clone()) }
+    }
+    s.sessions = move sessions
+    if s.selected == id { select_first(mut s) }
+}
+
+fn set_date(mut s: Study, id: u64, text: str) {
+    let drafts: Vec<DateDraft> = []
+    for i in 0..s.dates.len() {
+        if s.dates[i].id != id { drafts.push(DateDraft { id: s.dates[i].id, text: s.dates[i].text.clone() }) }
+    }
+    drafts.push(DateDraft { id, text: text.clone() })
+    s.dates = move drafts
+    let .Some(at) = index_of(s.modules, id) else { return }
+    let clean = text.trim().clone()
+    if clean.is_empty() || date_of(clean) is .Some(_) { s.modules[at].date = move clean }
+}
+
+/// The text a date field shows: what is being typed, else the stored date.
+pub fn date_text(s: Study, at: u64) -> str {
+    for i in 0..s.dates.len() {
+        if s.dates[i].id == s.modules[at].id { return s.dates[i].text.clone() }
+    }
+    s.modules[at].date.clone()
+}
+
 /// Applies a message at time `now`. Returns true when the next tick should be scheduled.
-pub fn update(mut s: Study, msg: Msg, now: u64, today: std.time.Date) -> bool {
+pub fn update(mut s: Study, move msg: Msg, now: u64, today: std.time.Date) -> bool {
     s.now_ms = now
     s.today = today
-    match msg {
-        .Pick(i) => {
-            if !active(s.timer) && i < s.exams.len() { s.selected = i }
-            false
+    match move msg {
+        .Pick(id) => {
+            if !active(s.timer) && index_of(s.modules, id) is .Some(_) { s.selected = id }
         }
         .Length(minutes) => {
             if !active(s.timer) { s.timer.length_ms = minutes * 60000 }
-            false
         }
         .StartOrPause => {
             if s.timer.running {
                 pause(mut s.timer, now)
                 return false
             }
-            if days_left(s.exams[s.selected].date, today) < 0 { return false }
+            let .Some(at) = index_of(s.modules, s.selected) else { return false }
+            if is_past(s.modules[at].date, today) { return false }
             start(mut s.timer, now)
             s.run += 1
-            true
+            return true
         }
         .Stop => {
             let studied = stop(mut s.timer, now)
             credit(mut s, studied)
-            false
         }
         .Tick(run) => {
             if run != s.run || !s.timer.running { return false }
             if elapsed_ms(s.timer, now) < s.timer.length_ms { return true }
             let studied = stop(mut s.timer, now)
             credit(mut s, studied)
-            false
         }
+        .OpenSettings => {
+            s.settings = true
+            s.deleting = 0
+        }
+        .CloseSettings => {
+            s.settings = false
+            s.deleting = 0
+            s.dates = []
+            if !active(s.timer) { select_first(mut s) }
+        }
+        .Draft(text) => s.draft = short(text, MAX_NAME_CHARS)
+        .Add => {
+            let name = s.draft.clone()
+            add_module(mut s, name, "")
+            s.draft = ""
+        }
+        .LoadExample => {
+            if !s.modules.is_empty() { return false }
+            let soon = std.time.format_date(std.time.add_days(today, 14))
+            let later = std.time.format_date(std.time.add_days(today, 21))
+            add_module(mut s, "Mathematics", soon)
+            add_module(mut s, "Algorithms", later)
+            add_module(mut s, "English", "")
+        }
+        .Rename(id, name) => {
+            if index_of(s.modules, id) is .Some(at) { s.modules[at].name = short(name, MAX_NAME_CHARS) }
+        }
+        .SetDate(id, text) => set_date(mut s, id, text)
+        .Recolor(id) => {
+            if index_of(s.modules, id) is .Some(at) { s.modules[at].color = next_color(s.modules[at].color) }
+        }
+        .MoveUp(id) => {
+            if index_of(s.modules, id) is .Some(at) && at > 0 { swap_modules(mut s, at - 1, at) }
+        }
+        .MoveDown(id) => {
+            if index_of(s.modules, id) is .Some(at) && at + 1 < s.modules.len() { swap_modules(mut s, at, at + 1) }
+        }
+        .AskDelete(id) => {
+            if progress_at_risk(s, id) > 0 { s.deleting = id } else { delete_module(mut s, id) }
+        }
+        .Delete(id) => {
+            delete_module(mut s, id)
+            s.deleting = 0
+        }
+        .Keep => s.deleting = 0
     }
+    false
 }

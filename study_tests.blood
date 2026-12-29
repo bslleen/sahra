@@ -4,37 +4,54 @@ fn day(text: str) -> std.time.Date {
     std.time.parse_date(text) catch { std.Malformed { .. } => std.time.civil_from_days(0) }
 }
 
+/// Four modules: two dated, one past, one without a date.
+fn sample_data() -> Data {
+    Data {
+        modules: [
+            Module { id: 1, name: "Physics", date: "2027-01-20", color: color_at(0) },
+            Module { id: 2, name: "History", date: "", color: color_at(1) },
+            Module { id: 3, name: "Chemistry", date: "2027-01-10", color: color_at(2) },
+            Module { id: 4, name: "Biology", date: "2026-12-01", color: color_at(3) },
+        ]
+        next_id: 5
+    }
+}
+
+fn study() -> Study {
+    new_study(day("2026-12-29"), sample_data())
+}
 
 fn wait(minutes: i64) needs { std.sys.Clock.TestControl } {
     std.sys.Clock.Test.advance(std.time.seconds(minutes * 60))
 }
 
-fn send(mut s: Study, msg: Msg) -> bool needs { std.sys.Clock } {
+fn send(mut s: Study, move msg: Msg) -> bool needs { std.sys.Clock } {
     let today = s.today
-    update(mut s, msg, now_ms(), today)
+    update(mut s, move msg, now_ms(), today)
 }
 
 test "counts days and labels them" {
     let today = day("2026-12-29")
-    assert days_left(day("2027-01-10"), today) == 12
-    assert days_label(12) == "12 days"
-    assert days_label(0) == "today"
-    assert days_label(-1) == "past"
+    assert days_label("2027-01-10", today) == "12 days"
+    assert days_label("2026-12-29", today) == "today"
+    assert days_label("2026-12-28", today) == "past"
+    assert days_label("", today) == "no date"
 }
 
-test "orders exams closest first with past ones last" {
-    let exams = january_exams()
-    let order = display_order(exams, day("2027-01-13"))
-    assert exams[order[0]].name == "ML"
-    assert exams[order[3]].name == "HPC"
-    assert exams[order[4]].name == "BI"
-    assert exams[order[6]].name == "Modélisation"
+test "orders closest exam, then undated, then past" {
+    let s = study()
+    let order = display_order(s.modules, s.today)
+    assert s.modules[order[0]].name == "Chemistry"
+    assert s.modules[order[1]].name == "Physics"
+    assert s.modules[order[2]].name == "History"
+    assert s.modules[order[3]].name == "Biology"
+    assert s.selected == 3
 }
 
-test "pause excludes the break and stop credits the selected exam" {
+test "pause excludes the break and stop credits the selected module" {
     provide { std.sys.Clock.Test } {
-        let s = new_study(day("2026-12-29"), [])
-        let _ = send(mut s, .Pick(3))
+        let s = study()
+        let _ = send(mut s, .Pick(2))
         assert send(mut s, .StartOrPause)
         wait(10)
         let _ = send(mut s, .StartOrPause)
@@ -42,34 +59,92 @@ test "pause excludes the break and stop credits the selected exam" {
         let _ = send(mut s, .StartOrPause)
         wait(5)
         let _ = send(mut s, .Stop)
-        assert s.exams[3].studied_ms == 900000
-        assert s.exams[0].studied_ms == 0
+        assert studied_ms(s.sessions, 2) == 900000
+        assert studied_ms(s.sessions, 3) == 0
         assert !active(s.timer)
     }
 }
 
 test "a finished session credits exactly its length" {
     provide { std.sys.Clock.Test } {
-        let s = new_study(day("2026-12-29"), [])
+        let s = study()
         let _ = send(mut s, .Length(50))
         let _ = send(mut s, .StartOrPause)
         wait(20)
-        assert send(mut s, .Tick(s.run))
+        let run = s.run
+        assert send(mut s, .Tick(run))
         wait(45)
-        assert !send(mut s, .Tick(s.run))
-        assert s.exams[0].studied_ms == 3000000
-        assert hours_label(s.exams[0]) == "0.8 / 10 h"
+        assert !send(mut s, .Tick(run))
+        assert studied_ms(s.sessions, 3) == 3000000
+        assert hours_label(3000000, 10) == "0.8 / 10 h"
     }
 }
 
-test "the exam and length are locked during a session" {
+test "the module and length are locked during a session" {
     provide { std.sys.Clock.Test } {
-        let s = new_study(day("2026-12-29"), [])
+        let s = study()
         let _ = send(mut s, .StartOrPause)
-        let _ = send(mut s, .Pick(2))
+        let _ = send(mut s, .Pick(1))
         let _ = send(mut s, .Length(50))
-        assert s.selected == 0 && s.timer.length_ms == 1500000
+        assert s.selected == 3 && s.timer.length_ms == 1500000
     }
+}
+
+test "a new user can add modules, up to fifteen" {
+    provide { std.sys.Clock.Test } {
+        let s = new_study(day("2026-12-29"), Data {})
+        assert s.modules.is_empty() && !send(mut s, .StartOrPause)
+        let _ = send(mut s, .Draft("   "))
+        let _ = send(mut s, .Add)
+        assert s.modules.is_empty()
+        for i: u64 in 0..20 {
+            let _ = send(mut s, .Draft("Course $i"))
+            let _ = send(mut s, .Add)
+        }
+        assert s.modules.len() == 15 && s.selected == 1
+    }
+}
+
+test "rename, date, colour and order keep progress" {
+    provide { std.sys.Clock.Test } {
+        let s = study()
+        let _ = send(mut s, .StartOrPause)
+        wait(10)
+        let _ = send(mut s, .Stop)
+        let _ = send(mut s, .Rename(3, "Organic chemistry"))
+        let _ = send(mut s, .SetDate(3, "2027-02"))
+        assert s.modules[2].date == "2027-01-10"
+        let _ = send(mut s, .SetDate(3, "2027-02-02"))
+        let _ = send(mut s, .Recolor(3))
+        let _ = send(mut s, .MoveUp(3))
+        assert s.modules[1].name == "Organic chemistry" && s.modules[1].date == "2027-02-02"
+        assert s.modules[1].color == color_at(3)
+        assert studied_ms(s.sessions, 3) == 600000
+        let _ = send(mut s, .SetDate(3, ""))
+        assert s.modules[1].date == ""
+    }
+}
+
+test "deleting asks first only when there is progress" {
+    provide { std.sys.Clock.Test } {
+        let s = study()
+        let _ = send(mut s, .AskDelete(2))
+        assert s.modules.len() == 3 && s.deleting == 0
+        let _ = send(mut s, .StartOrPause)
+        wait(10)
+        let _ = send(mut s, .AskDelete(3))
+        assert s.deleting == 3 && s.modules.len() == 3
+        let _ = send(mut s, .Keep)
+        assert s.deleting == 0 && s.modules.len() == 3
+        let _ = send(mut s, .Delete(3))
+        assert s.modules.len() == 2 && !active(s.timer) && s.sessions.is_empty()
+        assert s.selected == 1
+    }
+}
+
+test "long names are cut with an ellipsis" {
+    assert short("Physics", 22) == "Physics"
+    assert short("Modélisation", 5) == "Modél…"
 }
 
 test "formats the countdown" {

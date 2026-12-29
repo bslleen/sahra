@@ -11,21 +11,21 @@ pub struct DayTotal {
     parts: Vec<Part>
 }
 
-/// The last seven days, oldest first and ending today, split by exam.
-pub fn week(exams: Vec<Exam>, sessions: Vec<Session>, today: std.time.Date) -> Vec<DayTotal> {
+/// The last seven days, oldest first and ending today, split by module.
+pub fn week(modules: Vec<Module>, sessions: Vec<Session>, today: std.time.Date) -> Vec<DayTotal> {
     let days: Vec<DayTotal> = []
     for back: u64 in 0..7 {
         let date = std.time.add_days(today, back.to_i64() - 6)
         let text = std.time.format_date(date)
         let parts: Vec<Part> = []
         let total: u64 = 0
-        for e in 0..exams.len() {
+        for m in 0..modules.len() {
             let ms: u64 = 0
             for i in 0..sessions.len() {
-                if sessions[i].date == text && sessions[i].exam == exams[e].name { ms += sessions[i].ms }
+                if sessions[i].date == text && sessions[i].module == modules[m].id { ms += sessions[i].ms }
             }
             if ms > 0 {
-                parts.push(Part { color: exams[e].color, ms })
+                parts.push(Part { color: modules[m].color, ms })
                 total += ms
             }
         }
