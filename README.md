@@ -17,6 +17,8 @@ A calm study timer for late nights before exams, made for the Mac.
   curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
   ```
 
+  You don't need to change your PATH, even if the installer suggests it.
+
 - An internet connection for the first build.
 
 ## Install
