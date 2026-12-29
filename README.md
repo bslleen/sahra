@@ -1,6 +1,6 @@
 # Sahra
 
-Sahra is a calm, native macOS study app for late nights before exams, written in [Blood](https://github.com/anomalyco/blood). For now it opens a dark window with today's date.
+Sahra is a calm, native macOS study app for late nights before exams, written in [Blood](https://github.com/anomalyco/blood). It shows your exams, closest first, and a 25 or 50 minute study timer that credits the selected exam. Progress is not saved yet.
 
 Started on December 28, 2026, 6 days after Blood's first public release.
 

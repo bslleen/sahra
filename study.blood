@@ -1,0 +1,68 @@
+namespace sahra
+
+@derive(Copy, Eq) pub enum Msg {
+    Pick(u64)
+    Length(u64)
+    StartOrPause
+    Stop
+    Tick(u64)
+}
+
+pub struct Study {
+    exams: Vec<Exam>
+    today: std.time.Date
+    selected: u64 = 0
+    timer: Timer = Timer {}
+    now_ms: u64 = 0
+    run: u64 = 0
+}
+
+pub fn new_study(today: std.time.Date) -> Study {
+    let exams = january_exams()
+    let order = display_order(exams, today)
+    let selected = order[0]
+    Study { exams: move exams, today, selected }
+}
+
+fn credit(mut s: Study, studied: u64) {
+    let i = s.selected
+    s.exams[i].studied_ms += studied
+}
+
+/// Applies a message at time `now`. Returns true when the next tick should be scheduled.
+pub fn update(mut s: Study, msg: Msg, now: u64, today: std.time.Date) -> bool {
+    s.now_ms = now
+    s.today = today
+    match msg {
+        .Pick(i) => {
+            if !active(s.timer) && i < s.exams.len() { s.selected = i }
+            false
+        }
+        .Length(minutes) => {
+            if !active(s.timer) { s.timer.length_ms = minutes * 60000 }
+            false
+        }
+        .StartOrPause => {
+            if s.timer.running {
+                pause(mut s.timer, now)
+                return false
+            }
+            if days_left(s.exams[s.selected].date, today) < 0 { return false }
+            start(mut s.timer, now)
+            s.run += 1
+            true
+        }
+        .Stop => {
+            let studied = stop(mut s.timer, now)
+            credit(mut s, studied)
+            false
+        }
+        .Tick(run) => {
+            if run != s.run || !s.timer.running { return false }
+            if elapsed_ms(s.timer, now) < s.timer.length_ms { return true }
+            let studied = stop(mut s.timer, now)
+            credit(mut s, studied)
+            false
+        }
+    }
+}

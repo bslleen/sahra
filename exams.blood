@@ -1,0 +1,61 @@
+namespace sahra
+
+const DEFAULT_GOAL_HOURS: u64 = 10
+
+pub struct Exam {
+    name: str
+    date: std.time.Date
+    color: u32
+    goal_hours: u64 = DEFAULT_GOAL_HOURS
+    studied_ms: u64 = 0
+}
+
+fn exam(name: str, day: std.time.Day, color: u32) -> Exam {
+    let date = std.time.date(2027, 1, day) catch { std.Malformed { .. } => std.time.civil_from_days(0) }
+    Exam { name: name.clone(), date, color }
+}
+
+pub fn january_exams() -> Vec<Exam> {
+    [
+        exam("Modélisation", 10, 0xE8A87C), exam("Rédaction", 11, 0x85C7B8), exam("BI", 12, 0x8FB4E8),
+        exam("ML", 14, 0xE69AA8), exam("RCR", 17, 0xB7C98A), exam("RO", 19, 0xD9A05B), exam("HPC", 21, 0x7FC3D9),
+    ]
+}
+
+pub fn days_left(exam_date: std.time.Date, today: std.time.Date) -> i64 {
+    std.time.days_from_civil(exam_date) - std.time.days_from_civil(today)
+}
+
+pub fn days_label(days: i64) -> str {
+    if days < 0 { return "past" }
+    if days == 0 { return "today" }
+    if days == 1 { return "1 day" }
+    "$days days"
+}
+
+/// Upcoming exams closest first, then past ones, most recent first.
+pub fn display_order(exams: Vec<Exam>, today: std.time.Date) -> Vec<u64> {
+    let keyed: Vec<(i64, u64)> = []
+    for i in 0..exams.len() {
+        let days = days_left(exams[i].date, today)
+        let key = if days >= 0 { days } else { 1000000 - days }
+        keyed.push((key, i))
+    }
+    keyed.sort()
+    let order: Vec<u64> = []
+    for pair in keyed { order.push(pair.1) }
+    order
+}
+
+pub fn progress(e: Exam) -> f32 {
+    if e.goal_hours == 0 { return 0.0 }
+    let ratio = e.studied_ms.to_f64() / (e.goal_hours * 3600000).to_f64()
+    if ratio > 1.0 { return 1.0 }
+    ratio.to_f32()
+}
+
+/// "1.4 / 10 h"
+pub fn hours_label(e: Exam) -> str {
+    let tenths = e.studied_ms / 360000
+    "${tenths / 10}.${tenths % 10} / ${e.goal_hours} h"
+}

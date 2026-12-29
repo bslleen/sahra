@@ -1,0 +1,79 @@
+namespace sahra
+
+fn day(text: str) -> std.time.Date {
+    std.time.parse_date(text) catch { std.Malformed { .. } => std.time.civil_from_days(0) }
+}
+
+
+fn wait(minutes: i64) needs { std.sys.Clock.TestControl } {
+    std.sys.Clock.Test.advance(std.time.seconds(minutes * 60))
+}
+
+fn send(mut s: Study, msg: Msg) -> bool needs { std.sys.Clock } {
+    let today = s.today
+    update(mut s, msg, now_ms(), today)
+}
+
+test "counts days and labels them" {
+    let today = day("2026-12-29")
+    assert days_left(day("2027-01-10"), today) == 12
+    assert days_label(12) == "12 days"
+    assert days_label(0) == "today"
+    assert days_label(-1) == "past"
+}
+
+test "orders exams closest first with past ones last" {
+    let exams = january_exams()
+    let order = display_order(exams, day("2027-01-13"))
+    assert exams[order[0]].name == "ML"
+    assert exams[order[3]].name == "HPC"
+    assert exams[order[4]].name == "BI"
+    assert exams[order[6]].name == "Modélisation"
+}
+
+test "pause excludes the break and stop credits the selected exam" {
+    provide { std.sys.Clock.Test } {
+        let s = new_study(day("2026-12-29"))
+        let _ = send(mut s, .Pick(3))
+        assert send(mut s, .StartOrPause)
+        wait(10)
+        let _ = send(mut s, .StartOrPause)
+        wait(30)
+        let _ = send(mut s, .StartOrPause)
+        wait(5)
+        let _ = send(mut s, .Stop)
+        assert s.exams[3].studied_ms == 900000
+        assert s.exams[0].studied_ms == 0
+        assert !active(s.timer)
+    }
+}
+
+test "a finished session credits exactly its length" {
+    provide { std.sys.Clock.Test } {
+        let s = new_study(day("2026-12-29"))
+        let _ = send(mut s, .Length(50))
+        let _ = send(mut s, .StartOrPause)
+        wait(20)
+        assert send(mut s, .Tick(s.run))
+        wait(45)
+        assert !send(mut s, .Tick(s.run))
+        assert s.exams[0].studied_ms == 3000000
+        assert hours_label(s.exams[0]) == "0.8 / 10 h"
+    }
+}
+
+test "the exam and length are locked during a session" {
+    provide { std.sys.Clock.Test } {
+        let s = new_study(day("2026-12-29"))
+        let _ = send(mut s, .StartOrPause)
+        let _ = send(mut s, .Pick(2))
+        let _ = send(mut s, .Length(50))
+        assert s.selected == 0 && s.timer.length_ms == 1500000
+    }
+}
+
+test "formats the countdown" {
+    assert clock_label(1500000) == "25:00"
+    assert clock_label(59001) == "01:00"
+    assert clock_label(0) == "00:00"
+}

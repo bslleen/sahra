@@ -1,0 +1,49 @@
+namespace sahra
+
+/// A countdown that never reads a clock itself: callers pass `now` in milliseconds.
+@derive(Copy) pub struct Timer {
+    length_ms: u64 = 1500000
+    banked_ms: u64 = 0
+    since_ms: u64 = 0
+    running: bool = false
+}
+
+pub fn elapsed_ms(t: Timer, now: u64) -> u64 {
+    let live = if t.running && now > t.since_ms { now - t.since_ms } else { 0 }
+    let total = t.banked_ms + live
+    if total > t.length_ms { t.length_ms } else { total }
+}
+
+/// Started and not yet stopped, whether running or paused.
+pub fn active(t: Timer) -> bool {
+    t.running || t.banked_ms > 0
+}
+
+pub fn start(mut t: Timer, now: u64) {
+    if t.running { return }
+    t.since_ms = now
+    t.running = true
+}
+
+pub fn pause(mut t: Timer, now: u64) {
+    t.banked_ms = elapsed_ms(t, now)
+    t.running = false
+}
+
+/// Ends the session and returns the time studied.
+pub fn stop(mut t: Timer, now: u64) -> u64 {
+    let studied = elapsed_ms(t, now)
+    t.banked_ms = 0
+    t.running = false
+    studied
+}
+
+/// "25:00", rounded up to the next second.
+pub fn clock_label(remaining_ms: u64) -> str {
+    let secs = (remaining_ms + 999) / 1000
+    let m = secs / 60
+    let s = secs % 60
+    let mm = if m < 10 { "0$m" } else { "$m" }
+    let ss = if s < 10 { "0$s" } else { "$s" }
+    "$mm:$ss"
+}

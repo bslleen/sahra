@@ -1,0 +1,35 @@
+namespace sahra
+
+fn click_on(mut s: Study, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let today = s.today
+    let _ = update(mut s, msg, 1000, today)
+    move cmds
+}
+
+fn click(mut scene: ui.Scene<Msg>, mut s: Study, id: ui.Id) {
+    let .Some(r) = scene.rect_of(id) else {
+        assert false
+        return
+    }
+    let x = r.x + r.w / 2.0
+    let y = r.y + r.h / 2.0
+    scene.input_with(mut s, ui.Input.Down { x, y }, draw, click_on)
+    scene.input_with(mut s, ui.Input.Up { x, y }, draw, click_on)
+}
+
+test "clicking a card and the buttons drives the timer" {
+    let today = std.time.parse_date("2026-12-29") catch { std.Malformed { .. } => std.time.civil_from_days(0) }
+    let s = new_study(today)
+    let scene = ui.Scene.open<Msg>(256, 1040.0, 720.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    let root = ui.key("root")
+    click(mut scene, mut s, root.child("side").child("exams").child("exam3"))
+    assert s.selected == 3
+    let actions = root.child("center").child("actions")
+    click(mut scene, mut s, actions.child("go"))
+    assert s.timer.running
+    click(mut scene, mut s, actions.child("stop"))
+    assert !active(s.timer)
+}
