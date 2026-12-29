@@ -1,0 +1,145 @@
+namespace sahra
+
+fn header(mut v: ui.View<Msg>, text: str) {
+    let title = label(mut v, 30.0, MOON)
+    v.row("head", ui.Box { align: .Center }) { mut v =>
+        v.text("title", text, title)
+        v.space()
+        pill(mut v, "back", "Back", 90.0, 36.0, true, .Home)
+    }
+}
+
+fn souvenir_entry(s: Study, i: u64, mut v: ui.View<Msg>) {
+    let card = v.style(ui.Style { radius: 16.0, corners: .Squircle, pad: ui.Insets.all(16.0), bg: .Some(rgb(CARD)) })
+    let name = label(mut v, 18.0, INK)
+    let total = label(mut v, 18.0, MOON)
+    let muted = label(mut v, 12.0, MIST)
+    let line = label(mut v, 13.0, INK)
+    v.col("s$i", ui.Box { gap: 8.0, style: card }) { mut v =>
+        v.row("top", ui.Box { align: .Center }) { mut v =>
+            v.text("name", short(s.souvenirs[i].name, 44), name)
+            v.space()
+            v.text("total", duration_label(s.souvenirs[i].total_ms), total)
+        }
+        v.text("saved", "Saved ${s.souvenirs[i].saved_on}", muted)
+        for j in 0..s.souvenirs[i].modules.len() {
+            let dot = v.style(ui.Style { radius: 4.0, bg: .Some(rgb(s.souvenirs[i].modules[j].color)) })
+            let date = s.souvenirs[i].modules[j].date.clone()
+            v.row("m$j", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                v.rect("dot", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dot })
+                v.text("name", short(s.souvenirs[i].modules[j].name, 40), line)
+                v.space()
+                v.text("date", if date.is_empty() { "no date" } else { date }, muted)
+                v.row("time", ui.Box { w: .Fixed { pt: 90.0 }, justify: .End }) { mut v =>
+                    v.text("t", duration_label(s.souvenirs[i].modules[j].ms), line)
+                }
+            }
+        }
+    }
+}
+
+fn souvenirs_screen(s: Study, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(rgb(NAVY)), pad: ui.Insets.all(28.0) })
+    let hint = label(mut v, 14.0, MIST)
+    v.col("souvenirs", ui.Box { h: .Fill, align: .Center, style: root }) { mut v =>
+        v.col("page", ui.Box { w: .Fixed { pt: 720.0 }, h: .Fill, gap: 14.0 }) { mut v =>
+            header(mut v, "Souvenirs")
+            v.row("actions", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
+                if !s.modules.is_empty() {
+                    pill(mut v, "keep", "Keep this semester", 190.0, 38.0, false, .KeepSemester)
+                }
+                if !s.souvenirs.is_empty() {
+                    pill(mut v, "wrap", "Graduation wrap", 180.0, 38.0, true, .OpenWrap)
+                }
+            }
+            if s.souvenirs.is_empty() {
+                v.text("none", "No semester kept yet.", hint)
+            }
+            v.scroll("list", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+                for back in 0..s.souvenirs.len() { souvenir_entry(s, s.souvenirs.len() - 1 - back, mut v) }
+            }
+        }
+    }
+}
+
+priv fn stat_tile(mut v: ui.View<Msg>, key: str, title: str, value: str, detail: str) {
+    let card = v.style(ui.Style { radius: 16.0, corners: .Squircle, pad: ui.Insets.all(16.0), bg: .Some(rgb(CARD)) })
+    let muted = label(mut v, 12.0, MIST)
+    let big = label(mut v, 20.0, INK)
+    let small = label(mut v, 13.0, MOON)
+    v.col(key, ui.Box { w: .Fixed { pt: 334.0 }, gap: 6.0, style: card }) { mut v =>
+        v.text("title", title, muted)
+        v.text("value", value, big)
+        v.text("detail", detail, small)
+    }
+}
+
+fn wrap_bars(w: Wrap, column: u64, full: f32, mut v: ui.View<Msg>) {
+    let line = label(mut v, 13.0, INK)
+    let muted = label(mut v, 12.0, MIST)
+    let most: u64 = if w.modules.is_empty() || w.modules[0].ms == 0 { 1 } else { w.modules[0].ms }
+    v.col("c$column", ui.Box { w: .Fixed { pt: full }, gap: 8.0 }) { mut v =>
+        for row: u64 in 0..8 {
+            let i = column * 8 + row
+            if i >= w.modules.len() { continue }
+            let fill = v.style(ui.Style { radius: 3.0, bg: .Some(rgb(w.modules[i].color)) })
+            let width = full * (w.modules[i].ms.to_f64() / most.to_f64()).to_f32()
+            v.col("m$i", ui.Box { gap: 4.0 }) { mut v =>
+                v.row("t", ui.Box { align: .Center }) { mut v =>
+                    v.text("name", short(w.modules[i].name, 30), line)
+                    v.space()
+                    v.text("time", duration_label(w.modules[i].ms), muted)
+                }
+                v.rect("bar", ui.Box { w: .Fixed { pt: if width < 4.0 { 4.0 } else { width } }, h: .Fixed { pt: 6.0 }, style: fill })
+            }
+        }
+    }
+}
+
+/// The summary itself: what the exported image shows.
+fn wrap_card(s: Study, mut v: ui.View<Msg>) {
+    let w = wrap_up(s.souvenirs)
+    let big = label(mut v, 64.0, MOON)
+    let lead = label(mut v, 15.0, MIST)
+    let count = if w.semesters == 1 { "1 semester" } else { "${w.semesters} semesters" }
+    v.text("total", duration_label(w.total_ms), big)
+    v.text("lead", "studied over $count with Sahra", lead)
+    v.row("tiles", ui.Box { w: .Hug, gap: 16.0 }) { mut v =>
+        let top = if w.modules.is_empty() || w.modules[0].ms == 0 { "Nothing yet" } else { short(w.modules[0].name, 28) }
+        let top_time = if w.modules.is_empty() { "" } else { duration_label(w.modules[0].ms) }
+        stat_tile(mut v, "top", "Most studied module", top, top_time)
+        stat_tile(mut v, "best", "Best semester", short(w.best_name, 28), duration_label(w.best_ms))
+    }
+    v.row("bars", ui.Box { w: .Hug, gap: 16.0 }) { mut v =>
+        // Up to eight modules take the whole width; more share two columns.
+        if w.modules.len() <= 8 {
+            wrap_bars(w, 0, 684.0, mut v)
+        } else {
+            wrap_bars(w, 0, 334.0, mut v)
+            wrap_bars(w, 1, 334.0, mut v)
+        }
+    }
+    if w.modules.len() > 16 {
+        v.text("more", "and ${w.modules.len() - 16} more modules", lead)
+    }
+}
+
+fn wrap_screen(s: Study, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(rgb(NAVY)), pad: ui.Insets.all(24.0) })
+    let title = label(mut v, 22.0, INK)
+    let note = label(mut v, 12.0, MIST)
+    v.col("wrap", ui.Box { h: .Fill, gap: 10.0, align: .Center, style: root }) { mut v =>
+        v.row("head", ui.Box { w: .Fixed { pt: 684.0 }, align: .Center, gap: 10.0 }) { mut v =>
+            v.text("title", "Graduation wrap", title)
+            v.space()
+            if !s.image_only {
+                pill(mut v, "export", "Export as image", 160.0, 34.0, false, .Export)
+                pill(mut v, "back", "Back", 80.0, 34.0, true, .OpenSouvenirs)
+            }
+        }
+        if !s.export_note.is_empty() {
+            v.text("note", s.export_note.clone(), note)
+        }
+        wrap_card(s, mut v)
+    }
+}

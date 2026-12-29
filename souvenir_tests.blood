@@ -1,0 +1,104 @@
+namespace sahra
+
+/// Chemistry on January 10, Physics on January 20, History without a date.
+fn semester(today: str) -> Study {
+    let data = sample_data()
+    data.sessions.push(Session { date: "2027-01-05", module: 3, ms: 5400000 })
+    data.sessions.push(Session { date: "2027-01-06", module: 1, ms: 1500000 })
+    new_study(day(today), move data)
+}
+
+fn act(mut s: Study, move msg: Msg) {
+    let today = s.today
+    let _ = update(mut s, move msg, 1000, today)
+}
+
+test "asks on the evening of the last exam, or any later day" {
+    let modules = sample_data().modules
+    assert finished_on(modules, day("2027-01-19"), 23) is .None
+    assert finished_on(modules, day("2027-01-20"), 17) is .None
+    assert finished_on(modules, day("2027-01-20"), 18) is .Some(_)
+    assert finished_on(modules, day("2027-03-01"), 0) is .Some(_)
+    assert semester("2027-01-19").dialog == .Closed
+    assert semester("2027-01-21").dialog == .Done
+}
+
+test "no exam dates means no question" {
+    let data = sample_data()
+    for i in 0..data.modules.len() { data.modules[i].date = "" }
+    let s = new_study(day("2030-01-01"), move data)
+    assert s.dialog == .Closed
+}
+
+test "not now keeps everything and does not ask again" {
+    let s = semester("2027-01-21")
+    act(mut s, .NotNow)
+    assert s.dialog == .Closed && s.sessions.len() == 2 && s.souvenirs.is_empty()
+    act(mut s, .Beat)
+    assert s.dialog == .Closed
+    let later = new_study(day("2027-02-01"), snapshot(s))
+    assert later.dialog == .Closed
+    act(mut later, .KeepSemester)
+    assert later.dialog == .Name && later.draft == "Semester 1, 2026-2027"
+}
+
+test "a date changed later asks again once it has passed" {
+    let s = semester("2027-01-21")
+    act(mut s, .NotNow)
+    act(mut s, .OpenCalendar(1))
+    act(mut s, .PickDay(25))
+    assert s.dialog == .Closed
+    let after = new_study(day("2027-01-26"), snapshot(s))
+    assert after.dialog == .Done
+}
+
+test "a souvenir never changes, and starting over is a separate yes" {
+    let s = semester("2027-01-21")
+    act(mut s, .KeepSemester)
+    act(mut s, .SaveSouvenir)
+    assert s.dialog == .NewSemester && s.sessions.len() == 2
+    assert s.souvenirs[0].total_ms == 6900000 && s.souvenirs[0].modules.len() == 4
+    act(mut s, .Rename(3, "Changed"))
+    act(mut s, .Delete(1))
+    assert s.souvenirs[0].modules[2].name == "Chemistry" && s.souvenirs[0].total_ms == 6900000
+    act(mut s, .CloseDialog)
+    assert s.sessions.len() == 1
+}
+
+test "two semesters wrap up together, after quit and reopen" {
+    let s = semester("2027-01-21")
+    act(mut s, .KeepSemester)
+    act(mut s, .SaveSouvenir)
+    act(mut s, .StartSemester)
+    assert s.sessions.is_empty() && s.modules.len() == 4 && s.modules[0].date == ""
+    s.sessions.push(Session { date: "2027-05-01", module: 3, ms: 7200000 })
+    act(mut s, .KeepSemester)
+    act(mut s, .Draft("Spring"))
+    act(mut s, .SaveSouvenir)
+    provide { std.sys.MemFs } {
+        assert save("/d/Sahra", snapshot(s))
+        let got = load("/d/Sahra").data
+        assert got.souvenirs.len() == 2
+        let w = wrap_up(got.souvenirs)
+        assert w.total_ms == 14100000 && w.semesters == 2
+        assert w.modules[0].name == "Chemistry" && w.modules[0].ms == 12600000
+        assert w.best_name == "Spring" && w.best_ms == 7200000
+    }
+}
+
+test "a second-format file is backed up and gains no souvenirs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d/Sahra")?
+        let old = r#"{"version":2,"next_id":2,"modules":[{"id":1,"name":"A","date":"","color":1,"goal_hours":10}],"sessions":[]}"#
+        std.sys.write_text("/d/Sahra/sessions.json", old)?
+        let got = load("/d/Sahra")
+        assert got.writable && got.data.modules.len() == 1 && got.data.souvenirs.is_empty()
+        assert std.sys.Fs.read_text("/d/Sahra/sessions.backup-1.json")? == old
+    }
+}
+
+test "the calendar starts weeks on Monday" {
+    assert weekday_index(day("2027-01-01")) == 4
+    assert month_start(day("2027-01-21")) == day("2027-01-01")
+    assert duration_label(5100000) == "1 h 25 min"
+}

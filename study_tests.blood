@@ -112,32 +112,36 @@ test "rename, date, colour and order keep progress" {
         wait(10)
         let _ = send(mut s, .Stop)
         let _ = send(mut s, .Rename(3, "Organic chemistry"))
-        let _ = send(mut s, .SetDate(3, "2027-02"))
-        assert s.modules[2].date == "2027-01-10"
-        let _ = send(mut s, .SetDate(3, "2027-02-02"))
+        let _ = send(mut s, .OpenCalendar(3))
+        assert std.time.format_date(s.month) == "2027-01-01"
+        let _ = send(mut s, .Month(1))
+        let _ = send(mut s, .PickDay(2))
+        assert s.dialog == .Closed
         let _ = send(mut s, .Recolor(3))
         let _ = send(mut s, .MoveUp(3))
         assert s.modules[1].name == "Organic chemistry" && s.modules[1].date == "2027-02-02"
         assert s.modules[1].color == color_at(3)
         assert studied_ms(s.sessions, 3) == 600000
-        let _ = send(mut s, .SetDate(3, ""))
+        let _ = send(mut s, .OpenCalendar(3))
+        let _ = send(mut s, .ClearDate)
         assert s.modules[1].date == ""
     }
 }
 
-test "deleting asks first only when there is progress" {
+test "deleting always asks, and cancel keeps everything" {
     provide { std.sys.Clock.Test } {
         let s = study()
         let _ = send(mut s, .AskDelete(2))
-        assert s.modules.len() == 3 && s.deleting == 0
+        assert s.modules.len() == 4 && s.dialog == .Delete(2)
+        let _ = send(mut s, .CloseDialog)
+        assert s.modules.len() == 4 && s.dialog == .Closed
         let _ = send(mut s, .StartOrPause)
         wait(10)
-        let _ = send(mut s, .AskDelete(3))
-        assert s.deleting == 3 && s.modules.len() == 3
-        let _ = send(mut s, .Keep)
-        assert s.deleting == 0 && s.modules.len() == 3
+        assert progress_at_risk(s, 3) == 0
+        let _ = send(mut s, .Beat)
+        assert progress_at_risk(s, 3) == 600000
         let _ = send(mut s, .Delete(3))
-        assert s.modules.len() == 2 && !active(s.timer) && s.sessions.is_empty()
+        assert s.modules.len() == 3 && !active(s.timer) && s.sessions.is_empty()
         assert s.selected == 1
     }
 }

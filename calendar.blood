@@ -1,0 +1,68 @@
+namespace sahra
+
+pub fn month_start(d: std.time.Date) -> std.time.Date {
+    std.time.add_days(d, 1 - d.day.to_u64().to_i64())
+}
+
+/// 0 for Monday through 6 for Sunday, for dates after 1970.
+pub fn weekday_index(d: std.time.Date) -> u64 {
+    let n = std.time.days_from_civil(d) + 3
+    (n % 7).to_u64()
+}
+
+priv fn day_cell(mut v: ui.View<Msg>, day: u64, chosen: bool, today: bool) {
+    let shape = v.style(ui.Style {
+        radius: 10.0
+        bg: .Some(rgb(if chosen { MOON } else { CARD }))
+        border_w: 1.5, border: .Some(ui.Color.from_rgb(MOON, if today { 1.0 } else { 0.0 }))
+    })
+    let ink = label(mut v, 13.0, if chosen { NAVY } else if today { MOON } else { INK })
+    v.row("d$day", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center, style: shape }) { mut v =>
+        v.text("n", "$day", ink)
+    }
+    v.on_click(.PickDay(day))
+}
+
+fn calendar_card(s: Study, id: u64, mut v: ui.View<Msg>) {
+    let .Some(at) = index_of(s.modules, id) else { return }
+    let first = s.month
+    let lead = weekday_index(first)
+    let count = std.time.days_in_month(first.year, first.month).to_u64()
+    let title = label(mut v, 17.0, INK)
+    let muted = label(mut v, 12.0, MIST)
+    let name = label(mut v, 13.0, MOON)
+    v.text("module", short(s.modules[at].name, 30), name)
+    v.row("month", ui.Box { w: .Fixed { pt: 290.0 }, align: .Center }) { mut v =>
+        pill(mut v, "prev", "‹", 34.0, 34.0, false, .Month(-1))
+        v.space()
+        v.text("title", "${std.time.month_long(first.month)} ${first.year}", title)
+        v.space()
+        pill(mut v, "next", "›", 34.0, 34.0, false, .Month(1))
+    }
+    v.row("names", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+        for i: u64 in 0..7 {
+            let day = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+            v.row("w$i", ui.Box { w: .Fixed { pt: 38.0 }, justify: .Center }) { mut v => v.text("n", day[i], muted) }
+        }
+    }
+    v.col("grid", ui.Box { w: .Hug, gap: 4.0 }) { mut v =>
+        for week: u64 in 0..6 {
+            v.row("r$week", ui.Box { w: .Hug, h: .Fixed { pt: 34.0 }, gap: 4.0 }) { mut v =>
+                for col: u64 in 0..7 {
+                    let cell = week * 7 + col
+                    if cell < lead || cell >= lead + count {
+                        v.rect("e$col", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fixed { pt: 34.0 } })
+                    } else {
+                        let day = cell - lead + 1
+                        let date = std.time.add_days(first, (day - 1).to_i64())
+                        day_cell(mut v, day, std.time.format_date(date) == s.modules[at].date, date == s.today)
+                    }
+                }
+            }
+        }
+    }
+    v.row("foot", ui.Box { w: .Hug, gap: 10.0 }) { mut v =>
+        pill(mut v, "clear", "Clear date", 120.0, 34.0, false, .ClearDate)
+        pill(mut v, "close", "Close", 90.0, 34.0, true, .CloseDialog)
+    }
+}

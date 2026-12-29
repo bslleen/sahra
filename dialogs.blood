@@ -1,0 +1,69 @@
+namespace sahra
+
+fn delete_card(s: Study, id: u64, mut v: ui.View<Msg>) {
+    let .Some(at) = index_of(s.modules, id) else { return }
+    let title = label(mut v, 18.0, INK)
+    let body = label(mut v, 14.0, MIST)
+    let lost = progress_at_risk(s, id)
+    v.text("ask", "Are you sure you want to delete", title)
+    v.text("name", "${short(s.modules[at].name, 34)}?", title)
+    v.text("lost", if lost == 0 { "No study time will be lost." } else { "You will lose ${duration_label(lost)} of study time." }, body)
+    v.text("safe", "Saved souvenirs do not change.", body)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseDialog)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .CloseDialog)
+    v.row("buttons", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
+        pill(mut v, "delete", "Delete", 110.0, 38.0, false, .Delete(id))
+        pill(mut v, "cancel", "Cancel", 130.0, 38.0, true, .CloseDialog)
+    }
+}
+
+fn dialog_card(s: Study, mut v: ui.View<Msg>) {
+    let title = label(mut v, 22.0, MOON)
+    let body = label(mut v, 15.0, INK)
+    let muted = label(mut v, 13.0, MIST)
+    match s.dialog {
+        .Closed => {}
+        .Calendar(id) => calendar_card(s, id, mut v)
+        .Delete(id) => delete_card(s, id, mut v)
+        .Done => {
+            v.text("title", "Your exams are done!", title)
+            v.text("ask", "Keep this semester as a souvenir?", body)
+            v.row("buttons", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
+                pill(mut v, "later", "Not now", 110.0, 38.0, false, .NotNow)
+                pill(mut v, "keep", "Keep", 130.0, 38.0, true, .KeepSemester)
+            }
+            v.text("note", "Nothing is lost. You can keep it later from Souvenirs.", muted)
+        }
+        .Name => {
+            v.text("title", "Name this semester", title)
+            v.row("field", ui.Box { w: .Fixed { pt: 340.0 } }) { mut v =>
+                text_field(mut v, "semester", "Semester name", s.draft, .Fill) { move text => Msg.Draft(text) }
+            }
+            v.row("buttons", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
+                pill(mut v, "cancel", "Cancel", 110.0, 38.0, false, .CloseDialog)
+                pill(mut v, "save", "Save souvenir", 150.0, 38.0, true, .SaveSouvenir)
+            }
+        }
+        .NewSemester => {
+            v.text("title", "Souvenir saved", title)
+            v.text("ask", "Start a new semester with timers at zero?", body)
+            v.text("note", "Your modules stay. Study times and exam dates are reset.", muted)
+            v.row("buttons", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
+                pill(mut v, "no", "No, not yet", 130.0, 38.0, true, .CloseDialog)
+                pill(mut v, "yes", "Yes, start", 130.0, 38.0, false, .StartSemester)
+            }
+        }
+    }
+}
+
+/// The pop-up over whatever screen is showing.
+fn modal(s: Study, mut v: ui.View<Msg>) {
+    let shade = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x060A17, 0.82)), overlay: true })
+    let card = v.style(ui.Style {
+        radius: 20.0, corners: .Squircle, pad: ui.Insets.all(24.0), bg: .Some(rgb(CARD))
+        border_w: 1.0, border: .Some(ui.Color.from_rgb(MOON, 0.35))
+    })
+    v.col("modal", ui.Box { h: .Fill, align: .Center, justify: .Center, style: shade }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed { pt: 440.0 }, gap: 12.0, align: .Center, style: card }) { mut v => dialog_card(s, mut v) }
+    }
+}

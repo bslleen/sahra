@@ -1,7 +1,7 @@
 namespace sahra
 
 const SAVE_NAME: str = "sessions.json"
-const SAVE_VERSION: u64 = 2
+const SAVE_VERSION: u64 = 3
 
 /// One stretch of studying, as it is written to disk.
 @derive(std.Json) pub struct Session {
@@ -15,9 +15,21 @@ pub struct Data {
     modules: Vec<Module> = []
     sessions: Vec<Session> = []
     next_id: u64 = 1
+    souvenirs: Vec<Souvenir> = []
+    answered: str = ""
 }
 
 @derive(std.Json) struct SaveFile {
+    version: u64
+    next_id: u64
+    modules: Vec<Module>
+    sessions: Vec<Session>
+    souvenirs: Vec<Souvenir>
+    answered: str
+}
+
+/// The second format: no souvenirs yet.
+@derive(std.Json) struct SecondFile {
     version: u64
     next_id: u64
     modules: Vec<Module>
@@ -96,14 +108,40 @@ fn upgrade(dir: str, text: str) -> Loaded needs { std.sys.Fs } {
     }
 }
 
+/// Copies the save file under a new name. Call before changing its format or clearing time.
+pub fn back_up(dir: str) -> bool needs { std.sys.Fs } {
+    try {
+        let path = "$dir/$SAVE_NAME"
+        if !std.sys.Fs.exists(path)? { return true }
+        let name = free_name(dir, "backup")?
+        std.sys.write_text("$dir/$name", std.sys.Fs.read_text(path)?)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+        std.Malformed { .. } => false
+    }
+}
+
+fn upgrade_second(dir: str, text: str) -> Loaded needs { std.sys.Fs } {
+    try {
+        let old = std.json.decode<SecondFile>(text)?
+        if old.version != 2 { return set_aside(dir) }
+        if !back_up(dir) { return unreadable() }
+        let data = Data { modules: old.modules.clone(), sessions: old.sessions.clone(), next_id: old.next_id }
+        Loaded { data: move data, notice: "", writable: true }
+    } catch {
+        std.json.Bad { .. } => upgrade(dir, text)
+    }
+}
+
 fn parse(dir: str, text: str) -> Loaded needs { std.sys.Fs } {
     try {
         let file = std.json.decode<SaveFile>(text)?
         if file.version != SAVE_VERSION { return set_aside(dir) }
-        let data = Data { modules: file.modules.clone(), sessions: file.sessions.clone(), next_id: file.next_id }
+        let data = Data { modules: file.modules.clone(), sessions: file.sessions.clone(), next_id: file.next_id, souvenirs: file.souvenirs.clone(), answered: file.answered.clone() }
         Loaded { data: move data, notice: "", writable: true }
     } catch {
-        std.json.Bad { .. } => upgrade(dir, text)
+        std.json.Bad { .. } => upgrade_second(dir, text)
     }
 }
 
@@ -121,7 +159,7 @@ pub fn load(dir: str) -> Loaded needs { std.sys.Fs } {
 
 /// Replaces the save file atomically. Returns false when it could not be written.
 pub fn save(dir: str, move data: Data) -> bool needs { std.sys.Fs } {
-    let file = SaveFile { version: SAVE_VERSION, next_id: data.next_id, modules: data.modules.clone(), sessions: data.sessions.clone() }
+    let file = SaveFile { version: SAVE_VERSION, next_id: data.next_id, modules: data.modules.clone(), sessions: data.sessions.clone(), souvenirs: data.souvenirs.clone(), answered: data.answered.clone() }
     let text = std.json.encode(file)
     try {
         std.sys.Fs.make_dir_all(dir)?

@@ -2,8 +2,11 @@ namespace sahra
 
 fn click_on(mut s: Study, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let today = s.today
+    let asked_delete = msg is .AskDelete(_)
     let _ = update(mut s, move msg, 1000, today)
-    move cmds
+    let out = move cmds
+    if asked_delete { focus_cancel(mut out) }
+    move out
 }
 
 fn click(mut scene: ui.Scene<Msg>, mut s: Study, id: ui.Id) {
@@ -23,40 +26,56 @@ test "a new user loads the example, studies, opens settings and deletes" {
     let s = new_study(std.time.civil_from_days(20816), Data {})
     let scene = ui.Scene.open<Msg>(512, 1040.0, 720.0)
     scene.prefer(.Instant)
-    click(mut scene, mut s, ui.key("welcome").child("form").child("example"))
+    click(mut scene, mut s, ui.key("app").child("welcome").child("form").child("example"))
     assert s.modules.len() == 3
-    let side = ui.key("root").child("side")
+    let side = ui.key("app").child("root").child("side")
     click(mut scene, mut s, side.child("exams").child("exam2"))
     assert s.selected == 2
-    let actions = ui.key("root").child("center").child("actions")
+    let actions = ui.key("app").child("root").child("center").child("actions")
     click(mut scene, mut s, actions.child("go"))
     assert s.timer.running
     click(mut scene, mut s, actions.child("stop"))
     assert !active(s.timer)
     click(mut scene, mut s, side.child("head").child("gear"))
-    assert s.settings
-    let page = ui.key("settings").child("page")
+    assert s.screen == .Settings
+    let page = ui.key("app").child("settings").child("page")
     click(mut scene, mut s, page.child("list").child("m3").child("edit").child("delete"))
+    assert s.modules.len() == 3
+    let buttons = ui.key("app").child("modal").child("card").child("buttons")
+    click(mut scene, mut s, buttons.child("cancel"))
+    assert s.modules.len() == 3 && s.dialog == .Closed
+    click(mut scene, mut s, page.child("list").child("m3").child("edit").child("delete"))
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(s, mut shell, ui.OutlineText {}, draw)
+    scene.input_with(mut s, ui.Input.Key { key: ui.KeyIn.Enter }, draw, click_on)
+    assert s.modules.len() == 3 && s.dialog == .Closed
+    click(mut scene, mut s, page.child("list").child("m3").child("edit").child("delete"))
+    click(mut scene, mut s, buttons.child("delete"))
     assert s.modules.len() == 2
     click(mut scene, mut s, page.child("head").child("done"))
-    assert !s.settings
+    assert s.screen == .Main
 }
 
 test "typing adds a module, renames it and sets its date" {
     let s = new_study(std.time.civil_from_days(20816), Data {})
     let scene = ui.Scene.open<Msg>(512, 1040.0, 720.0)
     scene.prefer(.Instant)
-    let form = ui.key("welcome").child("form").child("add")
+    let form = ui.key("app").child("welcome").child("form").child("add")
     click(mut scene, mut s, form.child("draft"))
     scene.input_with(mut s, ui.Input.Commit { text: "Physics" }, draw, click_on)
     click(mut scene, mut s, form.child("go"))
     assert s.modules.len() == 1 && s.modules[0].name == "Physics"
-    click(mut scene, mut s, ui.key("root").child("side").child("head").child("gear"))
-    let row = ui.key("settings").child("page").child("list").child("m1").child("edit")
+    click(mut scene, mut s, ui.key("app").child("root").child("side").child("head").child("gear"))
+    let row = ui.key("app").child("settings").child("page").child("list").child("m1").child("edit")
     click(mut scene, mut s, row.child("name"))
     scene.input_with(mut s, ui.Input.Commit { text: "2" }, draw, click_on)
     assert s.modules[0].name.len() == 8 && s.modules[0].name.contains("2")
     click(mut scene, mut s, row.child("date"))
-    scene.input_with(mut s, ui.Input.Commit { text: "2027-01-15" }, draw, click_on)
-    assert s.modules[0].date == "2027-01-15"
+    let card = ui.key("app").child("modal").child("card")
+    click(mut scene, mut s, card.child("month").child("next"))
+    click(mut scene, mut s, card.child("grid").child("r2").child("d15"))
+    assert s.dialog == .Closed && s.modules[0].date.ends_with("-15")
+    click(mut scene, mut s, row.child("date"))
+    click(mut scene, mut s, card.child("foot").child("clear"))
+    assert s.modules[0].date == ""
 }

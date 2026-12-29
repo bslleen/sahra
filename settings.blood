@@ -1,7 +1,5 @@
 namespace sahra
 
-const CORAL: u32 = 0xF29E8E
-
 fn text_field(mut v: ui.View<Msg>, key: str, name: str, value: str, w: ui.Sizing, send: |move str| -> Msg) {
     let box = v.style(ui.Style { radius: 10.0, bg: .Some(rgb(RAISED)), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
     v.field(key, name, value, ui.FieldSpec { w, h: .Fixed { pt: 34.0 }, style: box }, send)
@@ -12,31 +10,15 @@ fn module_row(s: Study, at: u64, mut v: ui.View<Msg>) {
     let card = v.style(ui.Style { radius: 14.0, corners: .Squircle, pad: ui.Insets.all(10.0), bg: .Some(rgb(CARD)) })
     let swatch = v.style(ui.Style { radius: 11.0, bg: .Some(rgb(s.modules[at].color)) })
     v.col("m$id", ui.Box { gap: 6.0, style: card }) { mut v =>
-        if s.deleting == id {
-            let ask = label(mut v, 14.0, INK)
-            let tenths = progress_at_risk(s, id) / 360000
-            v.row("confirm", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                v.text("question", "Delete “${short(s.modules[at].name, 22)}” and its ${tenths / 10}.${tenths % 10} h?", ask)
-                v.space()
-                pill(mut v, "yes", "Delete", 80.0, 32.0, true, .Delete(id))
-                pill(mut v, "no", "Keep", 70.0, 32.0, false, .Keep)
-            }
-        } else {
-            v.row("edit", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                pill(mut v, "up", "↑", 30.0, 30.0, false, .MoveUp(id))
-                pill(mut v, "down", "↓", 30.0, 30.0, false, .MoveDown(id))
-                v.rect("color", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, style: swatch })
-                v.on_click(.Recolor(id))
-                text_field(mut v, "name", "Module name", s.modules[at].name, .Fill) { move text => Msg.Rename(id, text) }
-                let date = date_text(s, at)
-                text_field(mut v, "date", "Exam date, YYYY-MM-DD", date, .Fixed { pt: 130.0 }) { move text => Msg.SetDate(id, text) }
-                pill(mut v, "delete", "✕", 30.0, 30.0, false, .AskDelete(id))
-            }
-            let typed = date_text(s, at)
-            if !typed.trim().is_empty() && date_of(typed.trim().clone()) is .None {
-                let warn = label(mut v, 11.0, CORAL)
-                v.text("bad", "Write the date as YYYY-MM-DD, for example 2027-01-15.", warn)
-            }
+        v.row("edit", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            pill(mut v, "up", "↑", 30.0, 30.0, false, .MoveUp(id))
+            pill(mut v, "down", "↓", 30.0, 30.0, false, .MoveDown(id))
+            v.rect("color", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, style: swatch })
+            v.on_click(.Recolor(id))
+            text_field(mut v, "name", "Module name", s.modules[at].name, .Fill) { move text => Msg.Rename(id, text) }
+            let date = s.modules[at].date.clone()
+            pill(mut v, "date", if date.is_empty() { "Exam date" } else { date }, 130.0, 34.0, false, .OpenCalendar(id))
+            pill(mut v, "delete", "✕", 30.0, 30.0, false, .AskDelete(id))
         }
     }
 }
@@ -62,9 +44,9 @@ fn settings_screen(s: Study, mut v: ui.View<Msg>) {
             v.row("head", ui.Box { align: .Center }) { mut v =>
                 v.text("title", "Settings", title)
                 v.space()
-                pill(mut v, "done", "Done", 90.0, 36.0, true, .CloseSettings)
+                pill(mut v, "done", "Done", 90.0, 36.0, true, .Home)
             }
-            v.text("hint", "Name · exam date (optional) · tap a dot to change colour.", hint)
+            v.text("hint", "Name · exam date (optional, click to pick) · tap a dot to change colour.", hint)
             v.text("hint2", "The closest exam shows first; modules without a date follow your order.", hint)
             add_row(s, mut v)
             v.scroll("list", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
@@ -86,6 +68,9 @@ fn welcome_screen(s: Study, mut v: ui.View<Msg>) {
         v.col("form", ui.Box { w: .Fixed { pt: 440.0 }, gap: 14.0, align: .Center }) { mut v =>
             add_row(s, mut v)
             pill(mut v, "example", "Load an example", 160.0, 34.0, false, .LoadExample)
+            if !s.souvenirs.is_empty() {
+                pill(mut v, "souvenirs", "Souvenirs", 160.0, 34.0, false, .OpenSouvenirs)
+            }
         }
         if !s.notice.is_empty() {
             let warn = label(mut v, 12.0, MOON)

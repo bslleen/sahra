@@ -1,0 +1,122 @@
+namespace sahra
+
+const EVENING_HOUR: u64 = 18
+
+@derive(std.Json) pub struct KeptModule {
+    name: str
+    date: str
+    color: u32
+    ms: u64
+}
+
+/// A semester as it was when it was kept. Nothing edits one after it is made.
+@derive(std.Json) pub struct Souvenir {
+    name: str
+    saved_on: str
+    modules: Vec<KeptModule>
+    total_ms: u64
+}
+
+pub fn make_souvenir(name: str, today: std.time.Date, modules: Vec<Module>, sessions: Vec<Session>) -> Souvenir {
+    let kept: Vec<KeptModule> = []
+    let total: u64 = 0
+    for i in 0..modules.len() {
+        let ms = studied_ms(sessions, modules[i].id)
+        total += ms
+        kept.push(KeptModule { name: modules[i].name.clone(), date: modules[i].date.clone(), color: modules[i].color, ms })
+    }
+    Souvenir { name: name.clone(), saved_on: std.time.format_date(today), modules: move kept, total_ms: total }
+}
+
+/// The last exam date, once that day is over: any later day, or that same evening.
+pub fn finished_on(modules: Vec<Module>, today: std.time.Date, hour: u64) -> Option<str> {
+    let last: i64 = -1000000
+    let text = ""
+    for i in 0..modules.len() {
+        let .Some(exam_date) = date_of(modules[i].date) else { continue }
+        let days = days_left(exam_date, today)
+        if days > last {
+            last = days
+            text = modules[i].date.clone()
+        }
+    }
+    if text.is_empty() { return .None }
+    if last < 0 || (last == 0 && hour >= EVENING_HOUR) { return .Some(move text) }
+    .None
+}
+
+/// "Semester 1, 2026-2027" for exams sat from September to February.
+pub fn suggested_name(modules: Vec<Module>, today: std.time.Date) -> str {
+    let when = today
+    let last: i64 = -1000000
+    for i in 0..modules.len() {
+        let .Some(exam_date) = date_of(modules[i].date) else { continue }
+        let days = days_left(exam_date, today)
+        if days > last {
+            last = days
+            when = exam_date
+        }
+    }
+    let month = when.month.to_u64()
+    let year = when.year
+    let first = if month >= 9 { year } else { year - 1 }
+    let term: u64 = if month >= 9 || month <= 2 { 1 } else { 2 }
+    "Semester $term, $first-${first + 1}"
+}
+
+/// "1 h 25 min"
+pub fn duration_label(ms: u64) -> str {
+    let minutes = ms / 60000
+    if minutes < 60 { return "$minutes min" }
+    "${minutes / 60} h ${minutes % 60} min"
+}
+
+pub struct Total {
+    name: str
+    color: u32
+    ms: u64
+}
+
+pub struct Wrap {
+    semesters: u64
+    total_ms: u64
+    /// Every module ever kept, the most studied first.
+    modules: Vec<Total>
+    best_name: str
+    best_ms: u64
+}
+
+pub fn wrap_up(souvenirs: Vec<Souvenir>) -> Wrap {
+    let totals: Vec<Total> = []
+    let total: u64 = 0
+    let best_name = ""
+    let best_ms: u64 = 0
+    for i in 0..souvenirs.len() {
+        total += souvenirs[i].total_ms
+        if best_name.is_empty() || souvenirs[i].total_ms > best_ms {
+            best_name = souvenirs[i].name.clone()
+            best_ms = souvenirs[i].total_ms
+        }
+        for j in 0..souvenirs[i].modules.len() {
+            let found = false
+            for k in 0..totals.len() {
+                if totals[k].name == souvenirs[i].modules[j].name {
+                    totals[k].ms += souvenirs[i].modules[j].ms
+                    found = true
+                }
+            }
+            if !found {
+                totals.push(Total { name: souvenirs[i].modules[j].name.clone(), color: souvenirs[i].modules[j].color, ms: souvenirs[i].modules[j].ms })
+            }
+        }
+    }
+    let keys: Vec<(u64, u64)> = []
+    for k in 0..totals.len() { keys.push((std.u64.MAX - totals[k].ms, k)) }
+    keys.sort()
+    let sorted: Vec<Total> = []
+    for key in keys {
+        let k = key.1
+        sorted.push(Total { name: totals[k].name.clone(), color: totals[k].color, ms: totals[k].ms })
+    }
+    Wrap { semesters: souvenirs.len(), total_ms: total, modules: move sorted, best_name: move best_name, best_ms }
+}

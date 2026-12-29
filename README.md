@@ -43,9 +43,9 @@ If something is missing, the script tells you what to do and stops. It never ask
 
 ## How to use it
 
-1. Add your modules (courses) on the first screen. Use the gear icon later to rename, reorder, delete, or set exam dates.
+1. Add your modules (courses) on the first screen. Use the gear icon later to rename, reorder, delete, or pick exam dates from a calendar.
 2. Click a module, choose 25 or 50 minutes, and press **Start**. **Stop** saves the time you studied.
-3. The bars at the bottom show your last 7 days. Everything is saved automatically.
+3. The bars show your last 7 days, and everything saves automatically. When exams are over, keep the semester as a souvenir and see your graduation wrap (✨ button).
 
 ## Update
 

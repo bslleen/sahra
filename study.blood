@@ -6,25 +6,42 @@ namespace sahra
     StartOrPause
     Stop
     Tick(u64)
+    Beat
+    Home
     OpenSettings
-    CloseSettings
     Draft(str)
     Add
     LoadExample
     Rename(u64, str)
-    SetDate(u64, str)
     Recolor(u64)
     MoveUp(u64)
     MoveDown(u64)
     AskDelete(u64)
     Delete(u64)
-    Keep
+    CloseDialog
+    OpenCalendar(u64)
+    Month(i64)
+    PickDay(u64)
+    ClearDate
+    NotNow
+    KeepSemester
+    SaveSouvenir
+    StartSemester
+    OpenSouvenirs
+    OpenWrap
+    Export
 }
 
-/// What is being typed in a date field before it is a valid date.
-pub struct DateDraft {
-    id: u64
-    text: str
+@derive(Copy, Eq) pub enum Screen { Main, Settings, Souvenirs, Wrap }
+
+/// The pop-up that is showing, if any.
+@derive(Copy, Eq) pub enum Dialog {
+    Closed
+    Calendar(u64)
+    Delete(u64)
+    Done
+    Name
+    NewSemester
 }
 
 pub struct Study {
@@ -36,10 +53,18 @@ pub struct Study {
     timer: Timer = Timer {}
     now_ms: u64 = 0
     run: u64 = 0
-    settings: bool = false
+    screen: Screen = Screen.Main
+    dialog: Dialog = Dialog.Closed
+    month: std.time.Date = std.time.civil_from_days(0)
+    hour: u64 = 0
     draft: str = ""
-    dates: Vec<DateDraft> = []
-    deleting: u64 = 0
+    souvenirs: Vec<Souvenir> = []
+    /// The last exam date already answered, so the question is asked once.
+    answered: str = ""
+    export_note: str = ""
+    /// Set in the child process that draws the exported image.
+    image_only: bool = false
+    beating: bool = false
     notice: str = ""
     writable: bool = false
     save_failed: bool = false
@@ -50,7 +75,10 @@ const CHECKPOINT_MS: u64 = 10000
 
 pub fn new_study(today: std.time.Date, move data: Data) -> Study {
     let s = Study { modules: data.modules.clone(), today, sessions: data.sessions.clone(), next_id: data.next_id }
+    s.souvenirs = data.souvenirs.clone()
+    s.answered = data.answered.clone()
     select_first(mut s)
+    check_finished(mut s)
     s
 }
 
@@ -95,7 +123,7 @@ pub fn snapshot(s: Study) -> Data {
     let sessions = s.sessions.clone()
     let studied = elapsed_ms(s.timer, s.now_ms)
     if studied > 0 { sessions.push(current(s, studied)) }
-    Data { modules: s.modules.clone(), sessions: move sessions, next_id: s.next_id }
+    Data { modules: s.modules.clone(), sessions: move sessions, next_id: s.next_id, souvenirs: s.souvenirs.clone(), answered: s.answered.clone() }
 }
 
 /// Every change saves at once; a running timer saves every ten seconds.
@@ -137,28 +165,51 @@ fn delete_module(mut s: Study, id: u64) {
     if s.selected == id { select_first(mut s) }
 }
 
-fn set_date(mut s: Study, id: u64, text: str) {
-    let drafts: Vec<DateDraft> = []
-    for i in 0..s.dates.len() {
-        if s.dates[i].id != id { drafts.push(DateDraft { id: s.dates[i].id, text: s.dates[i].text.clone() }) }
-    }
-    drafts.push(DateDraft { id, text: text.clone() })
-    s.dates = move drafts
-    let .Some(at) = index_of(s.modules, id) else { return }
-    let clean = text.trim().clone()
-    if clean.is_empty() || date_of(clean) is .Some(_) { s.modules[at].date = move clean }
+/// Asks about a souvenir once the last exam is over and nothing else is going on.
+pub fn check_finished(mut s: Study) {
+    if s.dialog != .Closed || s.screen != .Main || active(s.timer) { return }
+    let .Some(last) = finished_on(s.modules, s.today, s.hour) else { return }
+    if last != s.answered { s.dialog = .Done }
 }
 
-/// The text a date field shows: what is being typed, else the stored date.
-pub fn date_text(s: Study, at: u64) -> str {
-    for i in 0..s.dates.len() {
-        if s.dates[i].id == s.modules[at].id { return s.dates[i].text.clone() }
-    }
-    s.modules[at].date.clone()
+fn set_exam_date(mut s: Study, move date: str) {
+    if s.dialog is .Calendar(id) && index_of(s.modules, id) is .Some(at) { s.modules[at].date = move date }
+    s.dialog = .Closed
+}
+
+fn mark_answered(mut s: Study) {
+    if finished_on(s.modules, s.today, s.hour) is .Some(last) { s.answered = move last }
+}
+
+fn keep_semester(mut s: Study) {
+    let typed = s.draft.trim().clone()
+    let name = if typed.is_empty() { suggested_name(s.modules, s.today) } else { typed }
+    let data = snapshot(s)
+    s.souvenirs.push(make_souvenir(name, s.today, data.modules, data.sessions))
+    mark_answered(mut s)
+    s.draft = ""
+    s.dialog = .NewSemester
+}
+
+/// Times and exam dates go back to nothing. Souvenirs keep their own copy.
+fn start_semester(mut s: Study) {
+    let _ = stop(mut s.timer, s.now_ms)
+    s.sessions = []
+    for i in 0..s.modules.len() { s.modules[i].date = "" }
+    s.answered = ""
+    s.dialog = .Closed
+    s.screen = .Main
+    select_first(mut s)
 }
 
 /// Applies a message at time `now`. Returns true when the next tick should be scheduled.
 pub fn update(mut s: Study, move msg: Msg, now: u64, today: std.time.Date) -> bool {
+    let tick = apply(mut s, move msg, now, today)
+    check_finished(mut s)
+    tick
+}
+
+fn apply(mut s: Study, move msg: Msg, now: u64, today: std.time.Date) -> bool {
     s.now_ms = now
     s.today = today
     match move msg {
@@ -189,15 +240,15 @@ pub fn update(mut s: Study, move msg: Msg, now: u64, today: std.time.Date) -> bo
             let studied = stop(mut s.timer, now)
             credit(mut s, studied)
         }
-        .OpenSettings => {
-            s.settings = true
-            s.deleting = 0
-        }
-        .CloseSettings => {
-            s.settings = false
-            s.deleting = 0
-            s.dates = []
+        .Beat => {}
+        .Home => {
+            s.screen = .Main
+            s.dialog = .Closed
             if !active(s.timer) { select_first(mut s) }
+        }
+        .OpenSettings => {
+            s.screen = .Settings
+            s.draft = ""
         }
         .Draft(text) => s.draft = short(text, MAX_NAME_CHARS)
         .Add => {
@@ -216,7 +267,6 @@ pub fn update(mut s: Study, move msg: Msg, now: u64, today: std.time.Date) -> bo
         .Rename(id, name) => {
             if index_of(s.modules, id) is .Some(at) { s.modules[at].name = short(name, MAX_NAME_CHARS) }
         }
-        .SetDate(id, text) => set_date(mut s, id, text)
         .Recolor(id) => {
             if index_of(s.modules, id) is .Some(at) { s.modules[at].color = next_color(s.modules[at].color) }
         }
@@ -226,14 +276,39 @@ pub fn update(mut s: Study, move msg: Msg, now: u64, today: std.time.Date) -> bo
         .MoveDown(id) => {
             if index_of(s.modules, id) is .Some(at) && at + 1 < s.modules.len() { swap_modules(mut s, at, at + 1) }
         }
-        .AskDelete(id) => {
-            if progress_at_risk(s, id) > 0 { s.deleting = id } else { delete_module(mut s, id) }
-        }
+        .AskDelete(id) => s.dialog = .Delete(id)
         .Delete(id) => {
             delete_module(mut s, id)
-            s.deleting = 0
+            s.dialog = .Closed
         }
-        .Keep => s.deleting = 0
+        .CloseDialog => s.dialog = .Closed
+        .OpenCalendar(id) => {
+            let .Some(at) = index_of(s.modules, id) else { return false }
+            s.month = month_start(date_of(s.modules[at].date) ?? today)
+            s.dialog = .Calendar(id)
+        }
+        .Month(step) => s.month = std.time.add_months(s.month, step)
+        .PickDay(day) => {
+            let date = std.time.format_date(std.time.add_days(s.month, day.to_i64() - 1))
+            set_exam_date(mut s, move date)
+        }
+        .ClearDate => set_exam_date(mut s, "")
+        .NotNow => {
+            mark_answered(mut s)
+            s.dialog = .Closed
+        }
+        .KeepSemester => {
+            s.draft = suggested_name(s.modules, today)
+            s.dialog = .Name
+        }
+        .SaveSouvenir => keep_semester(mut s)
+        .StartSemester => start_semester(mut s)
+        .OpenSouvenirs => {
+            s.screen = .Souvenirs
+            s.export_note = ""
+        }
+        .OpenWrap => s.screen = .Wrap
+        .Export => {}
     }
     false
 }
