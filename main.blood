@@ -92,6 +92,35 @@ fn controls(s: Study, mut v: ui.View<Msg>) {
     }
 }
 
+fn week_bars(s: Study, mut v: ui.View<Msg>) {
+    let days = week(s.exams, s.sessions, s.today)
+    let top: u64 = 3600000
+    for i in 0..days.len() {
+        if days[i].ms > top { top = days[i].ms }
+    }
+    let caption = label(mut v, 11.0, MIST)
+    let now = label(mut v, 11.0, MOON)
+    let empty = v.style(ui.Style { radius: 2.0, bg: .Some(rgb(RAISED)) })
+    v.row("week", ui.Box { w: .Hug, gap: 14.0 }) { mut v =>
+        for i in 0..days.len() {
+            v.col("day$i", ui.Box { w: .Fixed { pt: 36.0 }, gap: 6.0, align: .Center }) { mut v =>
+                v.col("bar", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 64.0 }, justify: .End }) { mut v =>
+                    if days[i].ms == 0 {
+                        v.rect("none", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 4.0 }, style: empty })
+                    }
+                    for j in 0..days[i].parts.len() {
+                        let part = v.style(ui.Style { radius: 2.0, bg: .Some(rgb(days[i].parts[j].color)) })
+                        let height = 64.0 * (days[i].parts[j].ms.to_f64() / top.to_f64()).to_f32()
+                        v.rect("part$j", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: if height < 2.0 { 2.0 } else { height } }, style: part })
+                    }
+                }
+                let name = std.time.weekday_short(std.time.weekday(days[i].date))
+                v.text("name", name, if i == 6 { now } else { caption })
+            }
+        }
+    }
+}
+
 fn draw(s: Study, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(NAVY)), pad: ui.Insets.all(28.0) })
     let title = label(mut v, 30.0, MOON)
@@ -104,9 +133,15 @@ fn draw(s: Study, mut v: ui.View<Msg>) {
                 for i in display_order(s.exams, s.today) { exam_card(s, i, mut v) }
             }
         }
-        v.col("center", ui.Box { h: .Fill, gap: 24.0, align: .Center, justify: .Center }) { mut v =>
+        v.col("center", ui.Box { h: .Fill, gap: 20.0, align: .Center, justify: .Center }) { mut v =>
             dial(s, mut v)
             controls(s, mut v)
+            week_bars(s, mut v)
+            let warning = if s.save_failed { "Couldn't save your progress." } else { s.notice.clone() }
+            if !warning.is_empty() {
+                let style = label(mut v, 12.0, MOON)
+                v.text("notice", warning, style)
+            }
         }
     }
 }
@@ -121,16 +156,39 @@ fn today_or(fallback: std.time.Date) -> std.time.Date needs { std.sys.Clock } {
     try { std.time.local(now)?.date }.ok() ?? fallback
 }
 
-fn on(mut s: Study, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock } {
+/// Where progress lives: outside the app, so rebuilding or reinstalling keeps it.
+fn save_dir() -> Option<str> needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME")?
+    .Some("$home/Library/Application Support/Sahra")
+}
+
+fn on(mut s: Study, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
     let today = today_or(s.today)
     if update(mut s, msg, now_ms(), today) {
         cmds.after(std.time.millis(250), .Tick(s.run))
     }
+    if s.writable && save_due(s, msg) {
+        if save_dir() is .Some(dir) {
+            let sessions = snapshot(s)
+            s.save_failed = !save(dir, move sessions)
+            s.saved_ms = s.now_ms
+        }
+    }
+}
+
+fn open_study() -> Study needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let today = today_or(std.time.civil_from_days(0))
+    let .Some(dir) = save_dir() else { return new_study(today, []) }
+    let loaded = load(dir)
+    let s = new_study(today, loaded.sessions.clone())
+    s.notice = loaded.notice.clone()
+    s.writable = loaded.writable
+    s
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Clock.Live, ui.WindowHost } {
-        let state = new_study(today_or(std.time.civil_from_days(0)))
+    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost } {
+        let state = open_study()
         ui.app.run("Sahra", 1040.0, 720.0, move state, draw, { mut s, move msg, mut cmds =>
             on(mut s, move msg, mut cmds)
         })

@@ -15,18 +15,51 @@ pub struct Study {
     timer: Timer = Timer {}
     now_ms: u64 = 0
     run: u64 = 0
+    sessions: Vec<Session> = []
+    notice: str = ""
+    writable: bool = false
+    save_failed: bool = false
+    saved_ms: u64 = 0
 }
 
-pub fn new_study(today: std.time.Date) -> Study {
+const CHECKPOINT_MS: u64 = 10000
+
+pub fn new_study(today: std.time.Date, move sessions: Vec<Session>) -> Study {
     let exams = january_exams()
+    for i in 0..exams.len() {
+        for j in 0..sessions.len() {
+            if sessions[j].exam == exams[i].name { exams[i].studied_ms += sessions[j].ms }
+        }
+    }
     let order = display_order(exams, today)
     let selected = order[0]
-    Study { exams: move exams, today, selected }
+    Study { exams: move exams, today, selected, sessions: move sessions }
 }
 
 fn credit(mut s: Study, studied: u64) {
+    if studied == 0 { return }
     let i = s.selected
     s.exams[i].studied_ms += studied
+    let session = current(s, studied)
+    s.sessions.push(move session)
+}
+
+fn current(s: Study, ms: u64) -> Session {
+    Session { date: std.time.format_date(s.today), exam: s.exams[s.selected].name.clone(), ms }
+}
+
+/// What to write now: finished sessions, plus the one in progress so quitting keeps it.
+pub fn snapshot(s: Study) -> Vec<Session> {
+    let all = s.sessions.clone()
+    let studied = elapsed_ms(s.timer, s.now_ms)
+    if studied > 0 { all.push(current(s, studied)) }
+    all
+}
+
+/// Every click saves at once; a running timer saves every ten seconds.
+pub fn save_due(s: Study, msg: Msg) -> bool {
+    if !(msg is .Tick(_)) || !s.timer.running { return true }
+    s.now_ms >= s.saved_ms + CHECKPOINT_MS
 }
 
 /// Applies a message at time `now`. Returns true when the next tick should be scheduled.

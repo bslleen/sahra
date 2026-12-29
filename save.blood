@@ -1,0 +1,68 @@
+namespace sahra
+
+const SAVE_NAME: str = "sessions.json"
+const SAVE_VERSION: u64 = 1
+
+/// One stretch of studying, as it is written to disk.
+@derive(std.Json) pub struct Session {
+    date: str
+    exam: str
+    ms: u64
+}
+
+@derive(std.Json) struct SaveFile {
+    version: u64
+    sessions: Vec<Session>
+}
+
+pub struct Loaded {
+    sessions: Vec<Session>
+    notice: str
+    /// False when a file that could not be preserved must not be written over.
+    writable: bool
+}
+
+fn unreadable() -> Loaded {
+    Loaded { sessions: [], notice: "Can't read your save file. Nothing will be saved.", writable: false }
+}
+
+/// Moves a damaged save file to a name nothing else uses, so it is never written over.
+fn set_aside(dir: str) -> Loaded needs { std.sys.Fs } {
+    try {
+        let n: u64 = 1
+        while std.sys.Fs.exists("$dir/sessions.damaged-$n.json")? { n += 1 }
+        std.sys.Fs.rename("$dir/$SAVE_NAME", "$dir/sessions.damaged-$n.json")?
+        Loaded { sessions: [], notice: "Damaged save file kept as sessions.damaged-$n.json", writable: true }
+    } catch {
+        std.sys.IoError { .. } => unreadable()
+    }
+}
+
+pub fn load(dir: str) -> Loaded needs { std.sys.Fs } {
+    let path = "$dir/$SAVE_NAME"
+    try {
+        if !std.sys.Fs.exists(path)? { return Loaded { sessions: [], notice: "", writable: true } }
+        let text = std.sys.Fs.read_text(path)?
+        let file = std.json.decode<SaveFile>(text)?
+        if file.version != SAVE_VERSION { return set_aside(dir) }
+        Loaded { sessions: file.sessions.clone(), notice: "", writable: true }
+    } catch {
+        std.sys.IoError { .. } => unreadable()
+        std.Malformed { .. } => set_aside(dir)
+        std.json.Bad { .. } => set_aside(dir)
+    }
+}
+
+/// Replaces the save file atomically. Returns false when it could not be written.
+pub fn save(dir: str, move sessions: Vec<Session>) -> bool needs { std.sys.Fs } {
+    let text = std.json.encode(SaveFile { version: SAVE_VERSION, sessions: move sessions })
+    let bytes: Vec<u8> = []
+    for i in 0..text.len() { bytes.push(text.byte(i)) }
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write("$dir/$SAVE_NAME", bytes)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}

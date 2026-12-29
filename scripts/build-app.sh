@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds build/Sahra.app, ad-hoc signed. With --install, also copies it to /Applications.
+# Builds build/Sahra.app, ad-hoc signed. With --install, also copies it to /Applications;
+# with --replace, updates the copy already there. Saved progress is not inside the app.
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$PATH"
@@ -38,11 +39,22 @@ codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 echo "built $app $version"
 
-if [ "${1:-}" = "--install" ]; then
-    if [ -e /Applications/Sahra.app ]; then
-        echo "/Applications/Sahra.app already exists: move it to the Trash, then run this again." >&2
-        exit 1
-    fi
-    ditto "$app" /Applications/Sahra.app
-    echo "installed /Applications/Sahra.app"
-fi
+target=/Applications/Sahra.app
+case "${1:-}" in
+    --install)
+        if [ -e "$target" ]; then
+            echo "$target already exists: run with --replace to update it." >&2
+            exit 1
+        fi
+        ;;
+    --replace)
+        if pgrep -f "$target/Contents/MacOS/Sahra" >/dev/null; then
+            echo "Quit Sahra first." >&2
+            exit 1
+        fi
+        rm -rf "$target"
+        ;;
+    *) exit 0 ;;
+esac
+ditto "$app" "$target"
+echo "installed $target"

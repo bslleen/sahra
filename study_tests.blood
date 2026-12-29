@@ -33,7 +33,7 @@ test "orders exams closest first with past ones last" {
 
 test "pause excludes the break and stop credits the selected exam" {
     provide { std.sys.Clock.Test } {
-        let s = new_study(day("2026-12-29"))
+        let s = new_study(day("2026-12-29"), [])
         let _ = send(mut s, .Pick(3))
         assert send(mut s, .StartOrPause)
         wait(10)
@@ -50,7 +50,7 @@ test "pause excludes the break and stop credits the selected exam" {
 
 test "a finished session credits exactly its length" {
     provide { std.sys.Clock.Test } {
-        let s = new_study(day("2026-12-29"))
+        let s = new_study(day("2026-12-29"), [])
         let _ = send(mut s, .Length(50))
         let _ = send(mut s, .StartOrPause)
         wait(20)
@@ -64,7 +64,7 @@ test "a finished session credits exactly its length" {
 
 test "the exam and length are locked during a session" {
     provide { std.sys.Clock.Test } {
-        let s = new_study(day("2026-12-29"))
+        let s = new_study(day("2026-12-29"), [])
         let _ = send(mut s, .StartOrPause)
         let _ = send(mut s, .Pick(2))
         let _ = send(mut s, .Length(50))
