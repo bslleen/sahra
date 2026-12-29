@@ -11,19 +11,24 @@ A calm study timer for late nights before exams, made for the Mac.
 - A Mac with Apple silicon (M1 or newer). Intel Macs can't run it.
 - macOS 15.2 or newer (Apple menu > About This Mac).
 - Xcode Command Line Tools 16.3 or newer. If you don't have them, run `xcode-select --install`.
-- Blood 0.0.26, the programming language Sahra is written in. Install it with:
-
-  ```sh
-  curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
-  ```
-
-  You don't need to change your PATH, even if the installer suggests it.
-
+- Blood 0.0.26, installed **before** Sahra (next section).
 - An internet connection for the first build.
 
-## Install
+**Tested on one Mac only:** an M3 Pro with macOS 15.8.5. Not tested: other Apple chips, macOS 15.2 to 15.7, macOS 26 or newer. Intel Macs don't work.
 
-Open the **Terminal** app (press Cmd-Space, type `Terminal`, press Return).
+## Install Blood first
+
+Sahra is written in [Blood](https://blood-lang.org), a programming language ([source on GitHub](https://github.com/anomalyco/blood)). Without it, Sahra can't be built. Open the **Terminal** app (press Cmd-Space, type `Terminal`, press Return), paste this and press Return:
+
+```sh
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
+```
+
+You don't need to change your PATH, even if the installer suggests it.
+
+## Install Sahra
+
+In the same Terminal window:
 
 1. Copy and paste this, then press Return:
 
@@ -43,9 +48,9 @@ If something is missing, the script tells you what to do and stops. It never ask
 
 ## How to use it
 
-1. Add your modules (courses) on the first screen. Use the gear icon later to rename, reorder, delete, or pick exam dates from a calendar.
+1. Add your modules (courses) on the first screen. Use the gear icon later to rename, reorder, delete, or click an exam date to pick it on a small calendar.
 2. Click a module, choose 25 or 50 minutes, and press **Start**. **Stop** saves the time you studied.
-3. The bars show your last 7 days, and everything saves automatically. When exams are over, keep the semester as a souvenir and see your graduation wrap (✨ button).
+3. The bars show your last 7 days, and everything saves. After your last exam, keep the semester as a souvenir (or choose **Not now** and do it later). The ✨ button shows your souvenirs and the **Graduation wrap**, which you can export as an image to Pictures/Sahra.
 
 ## Update
 
